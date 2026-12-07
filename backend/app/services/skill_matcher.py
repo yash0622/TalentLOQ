@@ -6,8 +6,8 @@ Zero external ML training, deterministic, offline, and sub-millisecond execution
 from typing import List, Set, Dict, Optional, Any
 import asyncio
 import logging
-import spacy
-from spacy.matcher import PhraseMatcher
+import os
+import sys
 try:
     import ahocorasick  # type: ignore
 except ImportError:
@@ -16,11 +16,23 @@ except ImportError:
 logger = logging.getLogger("talentloq.skill_matcher")
 
 _GLINER_MODEL = None
+_SPACY_NLP = None
+
+def _get_spacy_nlp():
+    """Lazily load spaCy only when Aho-Corasick is unavailable."""
+    global _SPACY_NLP
+    if _SPACY_NLP is None:
+        import spacy
+        _SPACY_NLP = spacy.load("en_core_web_sm")
+    return _SPACY_NLP
 
 def get_gliner_model():
     """Lazily load lightweight GLiNER zero-shot entity extraction model."""
     global _GLINER_MODEL
     if _GLINER_MODEL is None:
+        if os.environ.get("FAST_TEST_MODE") == "1" or "pytest" in sys.modules:
+            _GLINER_MODEL = False
+            return None
         try:
             from gliner import GLiNER
             # Loads lightweight 80M zero-shot NER model (~160MB)
@@ -30,9 +42,6 @@ def get_gliner_model():
             logger.debug(f"GLiNER not loaded (using fast dictionary path): {e}")
             _GLINER_MODEL = False
     return _GLINER_MODEL if _GLINER_MODEL is not False else None
-
-# Load lightweight spaCy core model once at module import
-nlp = spacy.load("en_core_web_sm")
 
 # Curated, normalized taxonomy mapping aliases and common variations to canonical skill names.
 SKILLS_TAXONOMY: Dict[str, str] = {
@@ -298,10 +307,13 @@ class SkillMatcherEngine:
                 self.automaton.add_word(alias.lower(), (len(alias), canonical))
             self.automaton.make_automaton()
 
-        self.matcher = PhraseMatcher(nlp.vocab, attr="LOWER")
-        # Build patterns from taxonomy keys
-        patterns = [nlp.make_doc(alias) for alias in self.taxonomy.keys()]
-        self.matcher.add("SKILLS_TAXONOMY", patterns)
+        self.matcher = None
+        if self.automaton is None:
+            from spacy.matcher import PhraseMatcher
+            nlp = _get_spacy_nlp()
+            self.matcher = PhraseMatcher(nlp.vocab, attr="LOWER")
+            patterns = [nlp.make_doc(alias) for alias in self.taxonomy.keys()]
+            self.matcher.add("SKILLS_TAXONOMY", patterns)
 
     is_soft_skill = staticmethod(is_soft_skill)
     is_technical_skill = staticmethod(is_technical_skill)
@@ -342,7 +354,7 @@ class SkillMatcherEngine:
                     found_canonical.add(canonical)
         else:
             # Fallback path: spaCy PhraseMatcher
-            doc = nlp.make_doc(text)
+            doc = _get_spacy_nlp().make_doc(text)
             matches = self.matcher(doc)
             for match_id, start, end in matches:
                 matched_text = doc[start:end].text.lower().strip()

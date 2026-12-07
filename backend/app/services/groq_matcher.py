@@ -16,8 +16,9 @@ logger = logging.getLogger("talentloq.groq_matcher")
 
 # Candidate Groq models in order of priority (Fastest & active on this Groq account)
 GROQ_MODELS = [
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
 ]
 
 # Pydantic Output Models
@@ -342,8 +343,7 @@ Placement Role:
             for m in GROQ_MODELS:
                 api_targets.append(("https://api.groq.com/openai/v1/chat/completions", settings.GROQ_API_KEY, m, "groq_ai"))
         if settings.OPENROUTER_API_KEY:
-            api_targets.append(("https://openrouter.ai/api/v1/chat/completions", settings.OPENROUTER_API_KEY, "qwen/qwen-2.5-coder-32b-instruct:free", "openrouter_free"))
-            api_targets.append(("https://openrouter.ai/api/v1/chat/completions", settings.OPENROUTER_API_KEY, "meta-llama/llama-3.3-70b-instruct:free", "openrouter_free"))
+            api_targets.append(("https://openrouter.ai/api/v1/chat/completions", settings.OPENROUTER_API_KEY, "nvidia/nemotron-3.5-lightning:free", "openrouter_free"))
         if settings.MISTRAL_API_KEY:
             api_targets.append(("https://api.mistral.ai/v1/chat/completions", settings.MISTRAL_API_KEY, "mistral-small-latest", "mistral_ai"))
 

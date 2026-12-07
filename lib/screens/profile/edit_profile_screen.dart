@@ -260,24 +260,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               // 2. Verified Academic Information Card (Read-Only)
               _buildSectionCard(
                 isDark: isDark,
-                title: 'Academic Credentials (Verified & Read-Only)',
+                title: 'Academic Credentials',
                 icon: Icons.lock_rounded,
-                headerBadge: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.verified_rounded, size: 12, color: AppColors.success),
-                      SizedBox(width: 4),
-                      Text('Tamper-Resistant', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.success)),
-                    ],
-                  ),
-                ),
+                
                 children: [
                   Container(
                     padding: const EdgeInsets.all(12),

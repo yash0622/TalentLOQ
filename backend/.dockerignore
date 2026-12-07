@@ -7,6 +7,10 @@ __pycache__/
 venv/
 .env
 *.env
+*serviceAccountKey*.json
+*firebase-adminsdk*.json
+firebase_credentials.json
+static/
 .git
 .gitignore
 tests/

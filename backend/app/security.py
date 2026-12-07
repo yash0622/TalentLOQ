@@ -100,8 +100,9 @@ def verify_captcha(captcha_token: str) -> bool:
         return False
 
     secret_key = getattr(settings, "CAPTCHA_SECRET_KEY", None)
-    if not secret_key or secret_key == "mock-captcha-secret-key" or captcha_token.startswith("valid-captcha-token"):
-        # In test/dev environment, disallow trivial bypass tokens like 'dummy' or 'test'
+    is_placeholder = not secret_key or secret_key == "mock-captcha-secret-key" or secret_key.startswith("replace_with_")
+    if is_placeholder:
+        # In test/dev environment without a real secret key, disallow trivial bypass tokens
         if captcha_token.lower() in ["dummy", "test", "bypass", "12345"]:
             return False
         return len(captcha_token.strip()) >= 20

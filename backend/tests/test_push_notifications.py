@@ -26,6 +26,8 @@ def bind_test_motor():
     db.device_tokens_collection = test_db["device_tokens"]
     db.notifications_collection = test_db["notifications"]
     db.notification_preferences_collection = test_db["notification_preferences"]
+    db.users_collection = test_db["users"]
+    db.students_collection = test_db["students"]
     
     push_service.device_tokens_collection = test_db["device_tokens"]
     push_service.notifications_collection = test_db["notifications"]
@@ -34,6 +36,8 @@ def bind_test_motor():
     notif_router.device_tokens_collection = test_db["device_tokens"]
     notif_router.notifications_collection = test_db["notifications"]
     notif_router.notification_preferences_collection = test_db["notification_preferences"]
+    notif_router.users_collection = test_db["users"]
+    notif_router.students_collection = test_db["students"]
 
 
 @pytest.fixture

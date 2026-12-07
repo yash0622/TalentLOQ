@@ -112,7 +112,13 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
           _animatedMessageIds.addAll(backendMsgs.map((m) => m.id));
           MockData.conversationMessages[targetId] = backendMsgs;
           if (backendMsgs.isNotEmpty) {
-            widget.conversation.lastMessage = backendMsgs.last.text;
+            final rawLast = backendMsgs.last.text;
+            final cleanLast = rawLast
+                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+                .replaceAll('**', '')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            widget.conversation.lastMessage = cleanLast.isNotEmpty ? cleanLast : rawLast;
             widget.conversation.time = backendMsgs.last.time;
           }
         });
@@ -247,7 +253,12 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
           final bot = result?.botResponse;
           if (bot != null) {
             _messages.add(bot);
-            widget.conversation.lastMessage = bot.text;
+            final cleanLast = bot.text
+                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+                .replaceAll('**', '')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            widget.conversation.lastMessage = cleanLast.isNotEmpty ? cleanLast : bot.text;
             widget.conversation.time = bot.time;
           }
         });
@@ -1733,43 +1744,55 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
                       const SizedBox(height: 14),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(12),
+                        clipBehavior: Clip.antiAlias,
                         decoration: BoxDecoration(
                           color: isDark ? const Color(0xFF1A222C) : const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border(
-                            left: const BorderSide(color: Color(0xFF10B981), width: 3.5),
-                            top: BorderSide(color: isDark ? const Color(0xFF2E3B4E) : const Color(0xFFE2E8F0), width: 0.8),
-                            right: BorderSide(color: isDark ? const Color(0xFF2E3B4E) : const Color(0xFFE2E8F0), width: 0.8),
-                            bottom: BorderSide(color: isDark ? const Color(0xFF2E3B4E) : const Color(0xFFE2E8F0), width: 0.8),
+                          border: Border.all(
+                            color: isDark ? const Color(0xFF2E3B4E) : const Color(0xFFE2E8F0),
+                            width: 0.8,
                           ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Stack(
                           children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.rate_review_outlined, size: 14, color: Color(0xFF10B981)),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Recruiter Note',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.3,
-                                    color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
-                                  ),
-                                ),
-                              ],
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: 3.5,
+                              child: Container(color: const Color(0xFF10B981)),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              recruiterNote,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontStyle: FontStyle.italic,
-                                height: 1.4,
-                                color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.rate_review_outlined, size: 14, color: Color(0xFF10B981)),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Recruiter Note',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.3,
+                                          color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    recruiterNote,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontStyle: FontStyle.italic,
+                                      height: 1.4,
+                                      color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],

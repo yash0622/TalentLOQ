@@ -68,6 +68,12 @@ def test_jwt_refresh_token():
     assert decoded["token_id"] == token_id
     assert decoded["type"] == "refresh"
 
-def test_verify_captcha():
+def test_verify_captcha(monkeypatch):
+    monkeypatch.setattr(settings, "CAPTCHA_SECRET_KEY", "")
     assert verify_captcha("valid-captcha-token-12345") is True
     assert verify_captcha("") is False
+
+    # Configured secret key must never accept the dev token prefix bypass
+    monkeypatch.setattr(settings, "CAPTCHA_SECRET_KEY", "real-secret-key-configured")
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("offline")))
+    assert verify_captcha("valid-captcha-token-12345") is False

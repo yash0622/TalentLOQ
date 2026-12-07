@@ -54,6 +54,7 @@ async def test_agent_auto_applies_and_sends_bot_chat(sample_ai_student, sample_a
          patch("app.services.autonomous_placement_agent.log_agent_decision", new_callable=AsyncMock) as mock_log:
 
         mock_apps.find_one = AsyncMock(return_value=None)
+        mock_apps.count_documents = AsyncMock(return_value=0)
         mock_apps.insert_one = AsyncMock(return_value=MagicMock())
         mock_drives.update_many = AsyncMock()
         mock_notifs.insert_one = AsyncMock(return_value=MagicMock())

@@ -103,14 +103,30 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
       );
 
       // 1. Process backend notifications & direct messages (excluding any AI bot duplicates)
+      bool aiMessageUpdated = false;
       for (var item in [...notifs, ...chats]) {
         if (item is! Map) continue;
         final title = (item['title'] ?? item['sender_name'] ?? 'Placement Officer').toString();
-        final body = (item['body'] ?? item['text'] ?? '').toString();
+        final rawBody = (item['body'] ?? item['text'] ?? '').toString();
         final id = (item['notification_id'] ?? item['message_id'] ?? 'notif-${DateTime.now().millisecondsSinceEpoch}').toString();
 
-        if (body.isEmpty) continue;
-        if (title.contains('UCI Placement') || body.contains('UCI Placement')) continue;
+        if (rawBody.isEmpty) continue;
+        if (title.contains('UCI Placement') || rawBody.contains('UCI Placement')) continue;
+        final itemType = (item['type'] ?? '').toString().toLowerCase();
+        if (itemType == 'test_push' ||
+            title.toLowerCase().contains('test push') ||
+            title.toLowerCase().contains('talentloq test') ||
+            rawBody.toLowerCase().contains('talentloq cli')) {
+          continue;
+        }
+
+        // Clean candidate cards comments and markdown asterisks from previews
+        final cleanBody = rawBody
+            .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+            .replaceAll('**', '')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        final body = cleanBody.isNotEmpty ? cleanBody : rawBody;
 
         final titleLower = title.toLowerCase();
         final idLower = id.toLowerCase();
@@ -125,13 +141,18 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
             titleLower.contains('copilot');
 
         if (isAiMessage) {
-          final botConv = MockData.conversations.firstWhere(
-            (c) => c.id == botId,
-            orElse: () => MockData.conversations.first,
-          );
-          if (botConv.id == botId && body.isNotEmpty) {
-            botConv.lastMessage = body;
-            botConv.time = 'Just Now';
+          if (!aiMessageUpdated) {
+            final botConv = MockData.conversations.firstWhere(
+              (c) => c.id == botId,
+              orElse: () => MockData.conversations.first,
+            );
+            if (botConv.id == botId && body.isNotEmpty) {
+              if (!body.toLowerCase().contains("couldn't find that information")) {
+                botConv.lastMessage = body;
+                botConv.time = 'Just Now';
+                aiMessageUpdated = true;
+              }
+            }
           }
           continue; // DO NOT create an additional conversation
         }

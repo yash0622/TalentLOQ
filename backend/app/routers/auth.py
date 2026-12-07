@@ -1337,7 +1337,7 @@ async def get_user_notifications(
     if email:
         query_conditions.append({"recipient_email": email})
 
-    query = {"$or": query_conditions}
+    query = {"$or": query_conditions, "type": {"$ne": "test_push"}}
 
     try:
         notifs_cursor = notifications_collection.find(query).sort("created_at", -1).limit(50)

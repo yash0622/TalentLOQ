@@ -134,7 +134,7 @@ async def get_user_notifications(
     Cursor-paginated in-app notification inbox. Light fields only.
     """
     user_id = user_payload.get("sub", "")
-    query: Dict[str, Any] = {"user_id": user_id}
+    query: Dict[str, Any] = {"user_id": user_id, "type": {"$ne": "test_push"}}
 
     if cursor:
         try:

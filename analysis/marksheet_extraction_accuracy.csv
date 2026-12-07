@@ -1,0 +1,5 @@
+Fixture,Expected_Subjects,Extracted_Subjects,Expected_Pct,Extracted_Pct,Subject_Match,Pct_Match
+CBSE Class 10 (5 Subjects),5,5,85.6,85.6,1.0,1.0
+GSEB State Board Class 10,5,5,72.0,72.0,1.0,1.0
+CBSE Class 12 Science,5,5,83.0,83.0,1.0,1.0
+Class 12 Varied Max Marks,4,4,85.45,85.45,1.0,1.0

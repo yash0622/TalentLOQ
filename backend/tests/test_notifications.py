@@ -89,6 +89,7 @@ async def test_notify_on_schedule_change(monkeypatch):
     monkeypatch.setattr(notif_module.company_listings_collection, "find_one", AsyncMock(return_value=mock_listing))
     monkeypatch.setattr(notif_module.applications_collection, "find", lambda query: MockAppCursor())
     monkeypatch.setattr(notif_module.students_collection, "find_one", AsyncMock(return_value={"student_id": "s-1", "email": "s1@test.com"}))
+    monkeypatch.setattr(notif_module.device_tokens_collection, "find_one", AsyncMock(return_value=None))
     monkeypatch.setattr(notif_module.notifications_collection, "insert_one", AsyncMock())
 
     res = await notify_on_schedule_change("listing-pub-3")

@@ -209,7 +209,7 @@ def test_synthesize_fallback_response_intents():
 
     # 6. Empty candidates
     res_empty = RecruiterHybridAgent.synthesize_fallback_response("Find candidates", {}, [])
-    assert res_empty == "I couldn't find that information."
+    assert "No candidates found" in res_empty
 
 
 # ==========================================
@@ -630,7 +630,7 @@ async def test_unknown_name_returns_not_found_message_and_no_cards():
     with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=mock_col), \
          patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=mock_chat_col):
         res = await RecruiterHybridAgent.process_recruiter_message("rec_1", "Tell me about Nonexistent Student", "conv_test_unknown")
-        assert res["text"] == "I couldn't find that information."
+        assert "couldn't find" in res["text"].lower() and "nonexistent" in res["text"].lower()
         assert res["candidates"] == []
         assert "<!-- CANDIDATE_CARDS:" not in res["text"]
 
@@ -808,5 +808,350 @@ async def test_backlog_filter_works():
         assert mongo_query["active_backlogs"] == {"$lte": 0}
 
 
+# ==============================================================================
+# 11. RECRUITER IDENTITY & OKF + RAG CONTEXT-AWARE PIPELINE TESTS
+# ==============================================================================
+
+@pytest.mark.asyncio
+async def test_recruiter_identity_flow_returns_user_info_and_no_student_cards():
+    """Recruiter identity queries ('Who am I?') return recruiter info and never student cards."""
+    okf = RecruiterHybridAgent.parse_query_okf("Who am I?")
+    assert okf["intent"] == "recruiter_identity"
+    assert okf["target_names"] == []
+    assert okf["target_skills"] == []
+
+    mock_user = {
+        "_id": "user-123",
+        "user_id": "rec-999",
+        "full_name": "Sarah Connor",
+        "email": "sarah@cyberdyne.com",
+        "company_name": "Cyberdyne Systems",
+        "role": "recruiter",
+    }
+    mock_chat_col = MagicMock()
+    mock_chat_col.insert_one = AsyncMock()
+
+    with patch("app.database.users_collection.find_one", AsyncMock(return_value=mock_user)), \
+         patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=mock_chat_col), \
+         patch.object(RecruiterHybridAgent, "retrieve_rag_context") as mock_rag:
+
+        res = await RecruiterHybridAgent.process_recruiter_message(
+            recruiter_id="rec-999",
+            query="Who am I?",
+            conversation_id="conv-identity-1",
+        )
+
+        # 1. RAG student retrieval was NEVER called
+        mock_rag.assert_not_called()
+
+        # 2. Response contains verified recruiter identity
+        assert "Sarah Connor" in res["text"]
+        assert "Cyberdyne Systems" in res["text"]
+        assert "Recruiter" in res["text"]
+
+        # 3. No candidate dossiers or cards returned
+        assert res["candidates"] == []
+        assert "<!-- CANDIDATE_CARDS:" not in res["text"]
 
 
+@pytest.mark.asyncio
+async def test_recruiter_identity_missing_info_graceful_response():
+    """If recruiter profile has minimal info, clearly states verified role without student confusion."""
+    okf = RecruiterHybridAgent.parse_query_okf("What is my account?")
+    assert okf["intent"] == "recruiter_identity"
+
+    mock_chat_col = MagicMock()
+    mock_chat_col.insert_one = AsyncMock()
+
+    with patch("app.database.users_collection.find_one", AsyncMock(return_value=None)), \
+         patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=mock_chat_col):
+
+        res = await RecruiterHybridAgent.process_recruiter_message(
+            recruiter_id="rec-anon",
+            query="What is my account?",
+            conversation_id="conv-identity-2",
+        )
+
+        assert "active campus recruiter permissions" in res["text"]
+        assert res["candidates"] == []
+        assert "<!-- CANDIDATE_CARDS:" not in res["text"]
+
+
+@pytest.mark.asyncio
+async def test_eligible_cs_students_query_applies_branch_and_academic_filters():
+    """'Show me eligible Computer Science students' sets branch, cutoff CGPA, and zero backlogs."""
+    okf = RecruiterHybridAgent.parse_query_okf("Show me eligible Computer Science students")
+    assert okf["intent"] == "search_candidates"
+    assert okf["target_branch"] == "Computer Science"
+    assert okf["min_cgpa"] == 6.0
+    assert okf["max_backlogs"] == 0
+
+    mock_cursor = MagicMock()
+    mock_cursor.limit.return_value = mock_cursor
+    mock_cursor.to_list = AsyncMock(return_value=[])
+    mock_col = MagicMock()
+    mock_col.find.return_value = mock_cursor
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=mock_col):
+        await RecruiterHybridAgent.retrieve_rag_context(okf)
+        called_args, _ = mock_col.find.call_args
+        mongo_query = called_args[0]
+
+        # Branch regex filter pushed down
+        assert "branch" in mongo_query
+        assert mongo_query["branch"]["$options"] == "i"
+        assert "computer" in mongo_query["branch"]["$regex"].lower()
+
+        # CGPA cutoff >= 6.0
+        assert mongo_query["cgpa"] == {"$gte": 6.0}
+
+        # Backlogs <= 0
+        assert mongo_query["active_backlogs"] == {"$lte": 0}
+
+
+@pytest.mark.asyncio
+async def test_compare_candidates_extracts_names_and_limits_to_requested():
+    """'Compare Chintan Sharma and Jaitra Pathak' extracts both candidates and sets compare intent."""
+    okf = RecruiterHybridAgent.parse_query_okf("Compare Chintan Sharma and Jaitra Pathak")
+    assert okf["intent"] == "compare_candidates"
+    assert len(okf["target_names"]) == 2
+    assert "chintan sharma" in okf["target_names"]
+    assert "jaitra pathak" in okf["target_names"]
+
+
+@pytest.mark.asyncio
+async def test_specific_skill_query_filters_only_requested_skill():
+    """'Find students with Flutter' extracts skill and runs search."""
+    okf = RecruiterHybridAgent.parse_query_okf("Find students with Flutter")
+    assert okf["intent"] == "search_candidates"
+    assert "flutter" in okf["target_skills"]
+    assert okf["target_names"] == []
+
+
+@pytest.mark.asyncio
+async def test_general_question_answers_without_student_cards_or_fallback_error():
+    """General recruitment/ATS questions are answered via LLM and do not output student cards."""
+    okf = RecruiterHybridAgent.parse_query_okf("How does the ATS ranking score work?")
+    assert okf["intent"] == "general_query"
+
+    mock_chat_col = MagicMock()
+    mock_chat_col.insert_one = AsyncMock()
+
+    with patch.object(RecruiterHybridAgent, "call_llm", AsyncMock(return_value="The ATS ranking calculates score based on skill match and CGPA.")), \
+         patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=mock_chat_col):
+
+        res = await RecruiterHybridAgent.process_recruiter_message(
+            recruiter_id="rec-001",
+            query="How does the ATS ranking score work?",
+            conversation_id="conv-general-1",
+        )
+
+        assert "ATS ranking calculates score" in res["text"]
+        assert "couldn't find" not in res["text"].lower()
+        assert res["candidates"] == []
+        assert "<!-- CANDIDATE_CARDS:" not in res["text"]
+
+
+@pytest.mark.asyncio
+async def test_drive_analysis_intent_recognition():
+    """Verify drive analysis questions and follow-ups are correctly classified."""
+    queries = [
+        "Show me best drive",
+        "Which is the best drive?",
+        "Highest placement rate",
+        "Highest package recruitment drive",
+        "Most applicants",
+        "How many active drives?",
+        "Tell me about recruitment drives",
+    ]
+    for q in queries:
+        okf = RecruiterHybridAgent.parse_query_okf(q)
+        assert okf["intent"] in ["drive_analysis", "placement_statistics"], f"Query '{q}' classified as {okf['intent']}"
+
+
+@pytest.mark.asyncio
+async def test_drive_analysis_execution_returns_verified_data():
+    """Verify drive analysis queries return real drive data and zero candidate cards."""
+    mock_drives = [
+        {
+            "drive_id": "drv-1",
+            "company_name": "Google",
+            "drive_title": "AI Intern",
+            "ctc_max": 5000000.0,
+            "applicant_count": 1,
+            "offers_made": 1,
+            "status": "published",
+        },
+        {
+            "drive_id": "drv-2",
+            "company_name": "Microsoft",
+            "drive_title": "Python developer",
+            "ctc_max": 5000000.0,
+            "applicant_count": 1,
+            "offers_made": 0,
+            "status": "published",
+        },
+    ]
+
+    mock_chat_col = MagicMock()
+    mock_chat_col.insert_one = AsyncMock()
+
+    mock_drives_col = MagicMock()
+    mock_drives_col.find.return_value.to_list = AsyncMock(return_value=mock_drives)
+    mock_drives_col.count_documents = AsyncMock(return_value=2)
+
+    mock_apps_col = MagicMock()
+    mock_apps_col.count_documents = AsyncMock(return_value=2)
+    mock_apps_col.find.return_value.to_list = AsyncMock(return_value=[])
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=mock_chat_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_drives_col", return_value=mock_drives_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_applications_col", return_value=mock_apps_col), \
+         patch.object(RecruiterHybridAgent, "call_llm", AsyncMock(return_value="Google (AI Intern) has the highest placement rate at 100% with a ₹50 LPA package.")):
+
+        res = await RecruiterHybridAgent.process_recruiter_message(
+            recruiter_id="rec-001",
+            query="Highest placement rate",
+            conversation_id="conv-drive-1",
+        )
+
+        assert "Google" in res["text"]
+        assert "100%" in res["text"]
+        assert res["candidates"] == []
+        assert "<!-- CANDIDATE_CARDS:" not in res["text"]
+
+
+def test_chat_router_iso_utc_formatting():
+    """Verify _format_iso_utc helper properly attaches UTC tzinfo to naive datetimes."""
+    from datetime import datetime, timezone
+    from app.routers.chat import _format_iso_utc
+
+    # Naive datetime from MongoDB
+    naive_dt = datetime(2026, 10, 22, 4, 49, 27, 836000)
+    formatted = _format_iso_utc(naive_dt)
+    assert "+00:00" in formatted or formatted.endswith("Z")
+    assert formatted.startswith("2026-10-22T04:49:27.836000")
+
+    # Already aware datetime
+    aware_dt = datetime(2026, 10, 22, 4, 49, 27, 836000, tzinfo=timezone.utc)
+    formatted_aware = _format_iso_utc(aware_dt)
+    assert "+00:00" in formatted_aware or formatted_aware.endswith("Z")
+
+    # String fallback
+    assert _format_iso_utc("Already formatted") == "Already formatted"
+    assert _format_iso_utc(None) == ""
+
+
+# ==========================================
+# 10. AUDIT REGRESSION TESTS
+# ==========================================
+
+def test_audit_cplusplus_skill_extraction_and_matching():
+    """Verify C++ is properly parsed and matched despite ending with non-word symbol +."""
+    from app.services.recruiter_ai_agent import _skill_matches
+
+    okf = RecruiterHybridAgent.parse_query_okf("Looking for C++ developers")
+    assert "c++" in okf["explicit_skills"]
+    assert "c++" in okf["target_skills"]
+
+    assert _skill_matches("c++", "c++") is True
+    assert _skill_matches("c++", "Proficient in C++, Python") is True
+    assert _skill_matches("c++", "C") is False
+    assert _skill_matches("c", "C++") is False
+
+
+def test_audit_branch_pronoun_bug():
+    """Verify English pronoun 'it' in 'How does it work?' never triggers IT branch."""
+    okf_work = RecruiterHybridAgent.parse_query_okf("How does it work?")
+    assert okf_work["target_branch"] is None
+    assert okf_work["intent"] in ["help", "general_query"]
+
+    okf_it = RecruiterHybridAgent.parse_query_okf("Find students from IT")
+    assert okf_it["target_branch"] == "Information Technology"
+
+    okf_it_dept = RecruiterHybridAgent.parse_query_okf("Candidates in it branch")
+    assert okf_it_dept["target_branch"] == "Information Technology"
+
+    okf_ece = RecruiterHybridAgent.parse_query_okf("Show ECE students")
+    assert okf_ece["target_branch"] == "Electronics and Communication"
+
+
+def test_audit_percentage_cgpa_extraction():
+    """Verify percentage with % symbol (non-word char) parses to float CGPA correctly."""
+    okf_pct1 = RecruiterHybridAgent.parse_query_okf("Students with 75%")
+    assert okf_pct1["min_cgpa"] == 7.5
+
+    okf_pct2 = RecruiterHybridAgent.parse_query_okf("Candidates having 85% pointer")
+    assert okf_pct2["min_cgpa"] == 8.5
+
+
+def test_audit_technical_topics_not_extracted_as_names():
+    """Verify technical phrases after 'about' (e.g. 'about machine learning') do not become candidate names."""
+    okf_ml = RecruiterHybridAgent.parse_query_okf("Tell me about machine learning")
+    assert okf_ml["target_name"] is None
+    assert okf_ml["target_names"] == []
+
+    okf_py = RecruiterHybridAgent.parse_query_okf("Tell me about Python")
+    assert okf_py["target_name"] is None
+    assert okf_py["target_names"] == []
+
+    okf_person = RecruiterHybridAgent.parse_query_okf("Tell me about Rahul Verma")
+    assert okf_person["target_name"] == "rahul verma"
+
+
+def test_audit_compare_a_vs_b():
+    """Verify 'A vs B' without preceding 'compare' extracts both candidate names."""
+    okf_vs = RecruiterHybridAgent.parse_query_okf("Chintan vs Jaitra")
+    assert okf_vs["target_names"] == ["chintan", "jaitra"]
+    assert okf_vs["intent"] == "compare_candidates"
+
+
+def test_audit_fallback_comparison_matrix_precedence():
+    """Verify comparison query with CGPA mentioned generates matrix comparison rather than single-candidate CGPA."""
+    candidates = [
+        {
+            "full_name": "Aarav Patel",
+            "cgpa": 8.5,
+            "top_skills": ["Python", "Docker"],
+            "skills": ["Python", "Docker"],
+            "internships": [{"company_name": "Alpha Corp"}],
+            "match_score": 90,
+        },
+        {
+            "full_name": "Riya Shah",
+            "cgpa": 9.1,
+            "top_skills": ["Flutter", "Dart"],
+            "skills": ["Flutter", "Dart"],
+            "internships": [],
+            "match_score": 92,
+        },
+    ]
+
+    res = RecruiterHybridAgent.synthesize_fallback_response(
+        "Compare Aarav and Riya CGPA",
+        {"intent": "compare_candidates"},
+        candidates,
+    )
+    assert "**Candidate Comparison Matrix**" in res
+    assert "Aarav Patel" in res
+    assert "Riya Shah" in res
+
+
+def test_general_queries_with_about_do_not_extract_names():
+    """Verify general questions like 'Tell me about ATS ranking' never extract fake candidate names."""
+    for q in [
+        "Tell me about the placement drives",
+        "Tell me about ATS ranking",
+        "Tell me about high performers",
+        "Tell me about the recruitment process",
+    ]:
+        okf = RecruiterHybridAgent.parse_query_okf(q)
+        assert okf["target_names"] == [], f"Expected no candidate names for '{q}', got {okf['target_names']}"
+
+
+def test_compare_candidate_with_other_matching_candidates():
+    """Verify 'Compare Jaitra Pathak with the other matching candidates.' extracts candidate and compare intent."""
+    okf = RecruiterHybridAgent.parse_query_okf("Compare Jaitra Pathak with the other matching candidates.")
+    assert okf["intent"] == "compare_candidates"
+    assert okf["target_names"] == ["jaitra pathak"]
+    assert okf["target_name"] == "jaitra pathak"

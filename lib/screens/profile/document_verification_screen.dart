@@ -116,10 +116,16 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
       final file = result.first;
       final path = file.path;
       final name = file.name;
+      Uint8List? bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } catch (e) {
+        debugPrint('Error reading document bytes: $e');
+      }
 
-      if (path == null || path.isEmpty) return;
+      if ((path == null || path.isEmpty) && (bytes == null || bytes.isEmpty)) return;
 
-      await _uploadDocumentFile(targetType, slotTitle, path, name);
+      await _uploadDocumentFile(targetType, slotTitle, path, name, bytes);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -131,9 +137,10 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
   Future<void> _uploadDocumentFile(
     String targetType,
     String slotTitle,
-    String path,
-    String name,
-  ) async {
+    String? path,
+    String name, [
+    Uint8List? bytes,
+  ]) async {
     _stageTimers[targetType]?.cancel();
     int stageIdx = 0;
     setState(() {
@@ -160,8 +167,17 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
     });
 
     try {
+      final MultipartFile multipartFile;
+      if (bytes != null && bytes.isNotEmpty) {
+        multipartFile = MultipartFile.fromBytes(bytes, filename: name);
+      } else if (path != null && path.isNotEmpty) {
+        multipartFile = await MultipartFile.fromFile(path, filename: name);
+      } else {
+        throw Exception('No file data or path available for upload');
+      }
+
       final formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(path, filename: name),
+        'file': multipartFile,
         'target_type': targetType,
       });
 
@@ -183,7 +199,7 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
         final overallConf = resData['overall_confidence'] ?? 95.0;
 
         if (targetType == 'RESUME') {
-          await _tokenStorage.saveResume(fileName: name, filePath: path);
+          await _tokenStorage.saveResume(fileName: name, filePath: path ?? '');
         }
 
         await _fetchVerificationData(showFullSpinner: false);

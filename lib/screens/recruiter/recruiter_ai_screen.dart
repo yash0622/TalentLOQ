@@ -242,7 +242,12 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
           final bot = result?.botResponse;
           if (bot != null) {
             _messages.add(bot);
-            widget.conversation.lastMessage = bot.text;
+            final cleanLast = bot.text
+                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+                .replaceAll('**', '')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            widget.conversation.lastMessage = cleanLast.isNotEmpty ? cleanLast : bot.text;
             widget.conversation.time = bot.time;
           }
         });

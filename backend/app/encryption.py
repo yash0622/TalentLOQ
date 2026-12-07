@@ -12,8 +12,8 @@ def _derive_fallback_key() -> str:
     return base64.urlsafe_b64encode(derived).decode()
 
 # Load Field Encryption Key from environment, or generate a stable default for dev
-raw_key = os.environ.get("FIELD_ENCRYPTION_KEY")
-if not raw_key or raw_key.strip().startswith("replace_with_"):
+raw_key = os.environ.get("FIELD_ENCRYPTION_KEY") or os.environ.get("ENCRYPTION_KEY")
+if not raw_key or raw_key.strip().startswith(("replace_with_", "your_")):
     raw_key = _derive_fallback_key()
 
 try:

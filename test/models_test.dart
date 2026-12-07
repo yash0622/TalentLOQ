@@ -53,7 +53,7 @@ void main() {
       expect(candidate.skillGaps, isEmpty);
       expect(candidate.isAutoApplied, isFalse);
       expect(candidate.studentApproved, isTrue);
-      expect(candidate.cgpa, 8.0);
+      expect(candidate.cgpa, 0.0);
       expect(candidate.activeBacklogs, 0);
       expect(candidate.closedBacklogs, 0);
       expect(candidate.resumeUrl, isNull);

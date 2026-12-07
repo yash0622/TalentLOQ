@@ -1,4 +1,4 @@
-from filelock import asyncio
+import asyncio
 import time
 import uuid
 import re
@@ -28,6 +28,15 @@ def is_active_in_conversation(user_id: str, conversation_id: str, threshold: flo
     if not last_seen:
         return False
     return (time.time() - last_seen) < threshold
+
+def _format_iso_utc(dt) -> str:
+    if not dt:
+        return ""
+    if hasattr(dt, "isoformat"):
+        if getattr(dt, "tzinfo", None) is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.isoformat()
+    return str(dt)
 
 router = APIRouter(prefix="/chat", tags=["Chat & Messaging"])
 
@@ -112,7 +121,7 @@ async def list_user_conversations(
             conv_id_clean = conv_id
 
         last_time = doc.get("last_message_time", "")
-        time_str = last_time.isoformat() if hasattr(last_time, "isoformat") else str(last_time)
+        time_str = _format_iso_utc(last_time)
         last_text = doc.get("last_message", "")
         unread = doc.get("unread_count", 0)
 
@@ -233,7 +242,7 @@ async def get_ai_chat_sessions(
 
         last_msg = msgs[-1]
         last_time = last_msg.get("created_at")
-        time_str = last_time.isoformat() if hasattr(last_time, "isoformat") else str(last_time)
+        time_str = _format_iso_utc(last_time)
 
         if cid == prefix or cid == bot_type:
             ext_id = bot_type
@@ -348,7 +357,7 @@ async def get_conversation_messages(
 
     messages = []
     for m in raw_msgs:
-        created_str = m["created_at"].isoformat() if hasattr(m["created_at"], "isoformat") else str(m["created_at"])
+        created_str = _format_iso_utc(m.get("created_at"))
         messages.append({
             "id": m.get("message_id", str(m.get("_id"))),
             "sender_id": m.get("sender_id"),
