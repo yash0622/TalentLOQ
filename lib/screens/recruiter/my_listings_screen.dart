@@ -242,9 +242,8 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                                         ),
                                         const SizedBox(width: 4),
                                         IconButton(
-                                          visualDensity: VisualDensity.compact,
                                           padding: EdgeInsets.zero,
-                                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                                           icon: Icon(
                                             Icons.edit_outlined,
                                             size: 18,

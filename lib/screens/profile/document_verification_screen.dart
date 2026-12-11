@@ -829,7 +829,7 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
                   onPressed: () => _pickAndUploadDocument(targetType, title),
                   icon: const Icon(Icons.cloud_upload_outlined, size: 22, color: AppColors.lightPrimary),
                   tooltip: 'Upload Document',
-                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                   padding: const EdgeInsets.all(7),
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.primaryLightBg,

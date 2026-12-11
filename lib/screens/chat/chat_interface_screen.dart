@@ -1088,7 +1088,7 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
                                         color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
                                       ),
                                       padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                                       tooltip: 'Delete chat',
                                       onPressed: () => _deleteSession(sid),
                                     ),

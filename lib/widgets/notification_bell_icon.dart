@@ -30,9 +30,12 @@ class _NotificationBellIconState extends State<NotificationBellIcon> {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: 'Notifications',
-      onPressed: widget.onTap,
+    return Semantics(
+      button: true,
+      label: _unreadCount > 0 ? 'Notifications, $_unreadCount unread' : 'Notifications',
+      child: IconButton(
+        tooltip: 'Notifications',
+        onPressed: widget.onTap,
       icon: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -63,6 +66,7 @@ class _NotificationBellIconState extends State<NotificationBellIcon> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

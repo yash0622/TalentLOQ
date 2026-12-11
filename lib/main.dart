@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'core/motion/app_motion.dart';
 import 'navigation/main_navigation_wrapper.dart';
 import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
@@ -64,6 +65,8 @@ class _TalentLOQAppState extends State<TalentLOQApp> {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: _themeMode,
+      themeAnimationDuration: AppMotion.normal,
+      themeAnimationCurve: AppMotion.standard,
       home: MainNavigationWrapper(
         themeMode: _themeMode,
         onToggleTheme: _toggleTheme,
