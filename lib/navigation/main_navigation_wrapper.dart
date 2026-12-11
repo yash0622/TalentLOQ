@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import '../core/motion/app_motion.dart';
 import '../network/api_client.dart';
 import '../utils/jwt_decoder_util.dart';
 import 'package:flutter/material.dart';
@@ -643,8 +644,8 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                     borderRadius: BorderRadius.circular(24),
                     onTap: () => setState(() => _currentTab = index),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeInOut,
+                      duration: AppMotion.duration(context, AppMotion.fast),
+                      curve: AppMotion.standard,
                       decoration: BoxDecoration(
                         color: isSelected ? activePillBg : Colors.transparent,
                         borderRadius: BorderRadius.circular(24),

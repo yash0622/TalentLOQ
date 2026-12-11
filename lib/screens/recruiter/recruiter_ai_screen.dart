@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:talentloq/models/models.dart';
 
+import '../../core/motion/app_motion.dart';
 import '../../mock_data/mock_data.dart';
 import '../../services/chat_service.dart';
 import '../../theme/app_colors.dart';
@@ -56,17 +57,17 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
 
     _orbPulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
+      duration: AppMotion.orbPulse,
     )..repeat(reverse: true);
 
     _orbRotateController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 12),
+      duration: AppMotion.orbRotate,
     )..repeat();
 
     _dotsController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: AppMotion.typingDots,
     )..repeat();
 
     _loadMessages(null, true);
@@ -194,8 +195,8 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
       if (animated) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutQuad,
+          duration: AppMotion.duration(context, AppMotion.normal),
+          curve: AppMotion.enter,
         );
       } else {
         _scrollController.jumpTo(_scrollController.position.maxScrollExtent);

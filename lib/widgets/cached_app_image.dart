@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion/app_motion.dart';
 import '../theme/app_colors.dart';
 import 'skeleton_widgets.dart';
 
@@ -41,8 +42,8 @@ class CachedAppImage extends StatelessWidget {
         if (wasSynchronouslyLoaded || frame != null) {
           return AnimatedOpacity(
             opacity: 1.0,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeIn,
+            duration: AppMotion.duration(context, AppMotion.normal),
+            curve: AppMotion.enter,
             child: child,
           );
         }

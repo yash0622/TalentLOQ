@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion/app_motion.dart';
 import '../theme/app_colors.dart';
 
 /// Animated shimmer effect widget.
@@ -19,7 +20,7 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: AppMotion.shimmer,
     )..repeat();
   }
 

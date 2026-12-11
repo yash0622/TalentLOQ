@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion/app_motion.dart';
 import '../theme/app_colors.dart';
 
 /// Processing status for individual document card scans.
@@ -76,11 +77,11 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
     super.initState();
     _sweepController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: AppMotion.scanSweep,
     );
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: AppMotion.scanPulse,
     );
 
     if (widget.status == DocumentScanStatus.processing) {
@@ -252,7 +253,7 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                               const SizedBox(width: 8),
                               Flexible(
                                 child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 250),
+                                  duration: AppMotion.duration(context, AppMotion.normal),
                                   child: Text(
                                     reduceMotion ? 'Scanning…' : widget.stageText,
                                     key: ValueKey<String>(widget.stageText),
