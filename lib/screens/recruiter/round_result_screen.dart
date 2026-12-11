@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../services/drive_service.dart';
@@ -400,7 +402,12 @@ class _RoundResultScreenState extends State<RoundResultScreen> {
                   children: [
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _isSubmitting ? null : () => _recordResult('pass'),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                _recordResult('pass');
+                              },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.success,
                           foregroundColor: Colors.white,
@@ -410,13 +417,11 @@ class _RoundResultScreenState extends State<RoundResultScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                        icon: _isSubmitting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.check_circle_rounded, size: 18),
+                        icon: AppLoadingSwitcher(
+                          isLoading: _isSubmitting,
+                          spinnerSize: 16,
+                          child: const Icon(Icons.check_circle_rounded, size: 18),
+                        ),
                         label: const FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
@@ -430,7 +435,12 @@ class _RoundResultScreenState extends State<RoundResultScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _isSubmitting ? null : () => _recordResult('fail'),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                _recordResult('fail');
+                              },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.error,
                           foregroundColor: Colors.white,
@@ -440,13 +450,11 @@ class _RoundResultScreenState extends State<RoundResultScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                        icon: _isSubmitting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.cancel_rounded, size: 18),
+                        icon: AppLoadingSwitcher(
+                          isLoading: _isSubmitting,
+                          spinnerSize: 16,
+                          child: const Icon(Icons.cancel_rounded, size: 18),
+                        ),
                         label: const FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(

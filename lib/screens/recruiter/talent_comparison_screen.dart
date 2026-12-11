@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import '../../services/recruiter_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/document_viewer_helper.dart';
@@ -481,21 +483,27 @@ class _TalentComparisonScreenState extends State<TalentComparisonScreen> {
 
   Widget _buildFilterChip(String filterKey, String label) {
     final isSelected = _selectedFilter == filterKey;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      onSelected: (_) {
-        setState(() {
-          _selectedFilter = filterKey;
-        });
-      },
-      labelStyle: TextStyle(
-        fontSize: 11.5,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-        color: isSelected ? Colors.white : null,
+    return AnimatedScale(
+      scale: isSelected ? 1.03 : 1.0,
+      duration: AppMotion.duration(context, AppMotion.fast),
+      curve: AppMotion.standard,
+      child: ChoiceChip(
+        label: Text(label),
+        selected: isSelected,
+        onSelected: (_) {
+          HapticFeedback.lightImpact();
+          setState(() {
+            _selectedFilter = filterKey;
+          });
+        },
+        labelStyle: TextStyle(
+          fontSize: 11.5,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+          color: isSelected ? Colors.white : null,
+        ),
+        selectedColor: AppColors.lightPrimary,
+        visualDensity: VisualDensity.compact,
       ),
-      selectedColor: AppColors.lightPrimary,
-      visualDensity: VisualDensity.compact,
     );
   }
 

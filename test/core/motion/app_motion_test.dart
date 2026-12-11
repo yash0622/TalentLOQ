@@ -101,5 +101,52 @@ void main() {
       expect(find.text('Beyond Cap'), findsOneWidget);
       expect(find.text('Switched'), findsOneWidget);
     });
+
+    testWidgets('AppLoadingSwitcher and AppAnimatedBanner transition cleanly', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                AppLoadingSwitcher(
+                  isLoading: false,
+                  child: Text('Submit'),
+                ),
+                AppAnimatedBanner(
+                  visible: false,
+                  child: SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Submit'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                AppLoadingSwitcher(
+                  isLoading: true,
+                  child: Text('Submit'),
+                ),
+                AppAnimatedBanner(
+                  visible: true,
+                  child: Text('Validation Error'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Validation Error'), findsOneWidget);
+    });
   });
 }

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
@@ -155,9 +157,13 @@ class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
                     children: List.generate(_dates.length, (index) {
                       final isSelected = _selectedDateIndex == index;
                       return Expanded(
-                        child: GestureDetector(
+                        child: AppScaleOnTap(
+                          enableHaptics: true,
+                          pressedScale: 0.96,
                           onTap: () => setState(() => _selectedDateIndex = index),
-                          child: Container(
+                          child: AnimatedContainer(
+                            duration: AppMotion.duration(context, AppMotion.fast),
+                            curve: AppMotion.standard,
                             margin: EdgeInsets.only(right: index == _dates.length - 1 ? 0 : 6),
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             decoration: BoxDecoration(
@@ -212,9 +218,14 @@ class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
                     itemBuilder: (context, index) {
                       final isSelected = _selectedTimeIndex == index;
                       return InkWell(
-                        onTap: () => setState(() => _selectedTimeIndex = index),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          setState(() => _selectedTimeIndex = index);
+                        },
                         borderRadius: BorderRadius.circular(10),
-                        child: Container(
+                        child: AnimatedContainer(
+                          duration: AppMotion.duration(context, AppMotion.fast),
+                          curve: AppMotion.standard,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                           decoration: BoxDecoration(
                             color: isSelected
@@ -268,7 +279,10 @@ class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
                         child: ChoiceChip(
                           label: Text(_interviewTypes[index]),
                           selected: isSelected,
-                          onSelected: (_) => setState(() => _selectedTypeIndex = index),
+                          onSelected: (_) {
+                            HapticFeedback.lightImpact();
+                            setState(() => _selectedTypeIndex = index);
+                          },
                           selectedColor: isDark ? AppColors.darkPrimaryContainer : AppColors.lightPrimary,
                           labelStyle: TextStyle(
                             color: isSelected
@@ -301,6 +315,7 @@ class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
               top: false,
               child: ElevatedButton(
                 onPressed: () async {
+                  await HapticFeedback.lightImpact();
                   final targetName = targetCandidate.name;
                   final targetId = targetCandidate.id;
 

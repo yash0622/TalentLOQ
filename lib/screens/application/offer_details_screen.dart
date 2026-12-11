@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/drive_service.dart';
@@ -962,7 +963,10 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                         Expanded(
                           flex: 1,
                           child: OutlinedButton(
-                            onPressed: _handleDecline,
+                            onPressed: () {
+                              HapticFeedback.lightImpact();
+                              _handleDecline();
+                            },
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.error,
                               side: const BorderSide(color: AppColors.error, width: 1.5),
@@ -981,7 +985,10 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                         Expanded(
                           flex: 2,
                           child: ElevatedButton.icon(
-                            onPressed: _handleAccept,
+                            onPressed: () {
+                              HapticFeedback.lightImpact();
+                              _handleAccept();
+                            },
                             icon: const Icon(Icons.check_circle_rounded, size: 20),
                             label: const Text(
                               'Accept Offer',

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
@@ -1028,36 +1030,42 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
   Widget _buildFilterChip(String key, String label, int count, bool isDark) {
     final isSelected = _selectedValidationFilter == key;
     final displayLabel = key == 'not_valid' ? 'Invalid' : label;
-    return FilterChip(
-      selected: isSelected,
-      showCheckmark: false,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      label: Text(
-        '$displayLabel ($count)',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-          color: isSelected
-              ? Colors.white
-              : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+    return AnimatedScale(
+      scale: isSelected ? 1.03 : 1.0,
+      duration: AppMotion.duration(context, AppMotion.fast),
+      curve: AppMotion.standard,
+      child: FilterChip(
+        selected: isSelected,
+        showCheckmark: false,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        label: Text(
+          '$displayLabel ($count)',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            color: isSelected
+                ? Colors.white
+                : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+          ),
         ),
-      ),
-      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-      selectedColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: isSelected
-              ? Colors.transparent
-              : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        selectedColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: isSelected
+                ? Colors.transparent
+                : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
+          ),
         ),
+        onSelected: (_) {
+          HapticFeedback.lightImpact();
+          setState(() {
+            _selectedValidationFilter = key;
+            _validationApplicants = _filterValidationList(_allValidationApplicants, key);
+          });
+        },
       ),
-      onSelected: (_) {
-        setState(() {
-          _selectedValidationFilter = key;
-          _validationApplicants = _filterValidationList(_allValidationApplicants, key);
-        });
-      },
     );
   }
 

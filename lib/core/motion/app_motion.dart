@@ -212,3 +212,67 @@ class AppAnimatedSwitcher extends StatelessWidget {
     );
   }
 }
+
+/// Cross-fades a button label with an inline spinner while keeping width stable.
+class AppLoadingSwitcher extends StatelessWidget {
+  final bool isLoading;
+  final Widget child;
+  final Color spinnerColor;
+  final double spinnerSize;
+
+  const AppLoadingSwitcher({
+    super.key,
+    required this.isLoading,
+    required this.child,
+    this.spinnerColor = Colors.white,
+    this.spinnerSize = 18,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppAnimatedSwitcher(
+      duration: AppMotion.fast,
+      child: isLoading
+          ? SizedBox(
+              key: const ValueKey('loading'),
+              width: spinnerSize,
+              height: spinnerSize,
+              child: CircularProgressIndicator(
+                color: spinnerColor,
+                strokeWidth: 2,
+              ),
+            )
+          : KeyedSubtree(
+              key: const ValueKey('idle'),
+              child: child,
+            ),
+    );
+  }
+}
+
+/// Smoothly expands/collapses validation or status banners without layout jumps.
+class AppAnimatedBanner extends StatelessWidget {
+  final bool visible;
+  final Widget child;
+
+  const AppAnimatedBanner({
+    super.key,
+    required this.visible,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: AppMotion.duration(context, AppMotion.fast),
+      curve: AppMotion.enter,
+      alignment: Alignment.topCenter,
+      child: AppAnimatedSwitcher(
+        duration: AppMotion.fast,
+        child: visible
+            ? child
+            : const SizedBox(key: ValueKey('empty'), width: double.infinity),
+      ),
+    );
+  }
+}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
@@ -366,27 +367,28 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               final company = drive['company_name'] ?? drive['company'] ?? 'Company';
                               final jobType = (drive['mode'] ?? 'Full-Time').toString().replaceAll('_', ' ');
 
-                              return Container(
+                              return AppScaleOnTap(
                                 key: ValueKey(drive['drive_id'] ?? drive['listing_id'] ?? index),
-                                decoration: BoxDecoration(
-                                  color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                                enableHaptics: true,
+                                pressedScale: 0.98,
+                                onTap: () {
+                                  AppRoute.push(
+                                    context,
+                                    CompanyDetailScreen(
+                                      listingId: (drive['drive_id'] ?? drive['listing_id']).toString(),
+                                      initialData: drive,
+                                      onNavigateToProfile: () => widget.onViewApplications?.call(),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                                    ),
                                   ),
-                                ),
-                                child: InkWell(
-                                  onTap: () {
-                                    AppRoute.push(
-                                      context,
-                                      CompanyDetailScreen(
-                                        listingId: (drive['drive_id'] ?? drive['listing_id']).toString(),
-                                        initialData: drive,
-                                        onNavigateToProfile: () => widget.onViewApplications?.call(),
-                                      ),
-                                    );
-                                  },
-                                  borderRadius: BorderRadius.circular(16),
                                   child: Padding(
                                     padding: EdgeInsets.all(isSmallScreen ? 12 : 14),
                                     child: Column(

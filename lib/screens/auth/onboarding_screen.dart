@@ -482,88 +482,98 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                               const SizedBox(height: 18),
 
                               // Success Alert Banner
-                              if (_successMessage != null) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.success.withValues(
-                                      alpha: 0.12,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: AppColors.success.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.check_circle_rounded,
-                                        color: AppColors.success,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          _successMessage!,
-                                          style: const TextStyle(
-                                            color: AppColors.success,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
+                              AppAnimatedBanner(
+                                visible: _successMessage != null,
+                                child: _successMessage == null
+                                    ? const SizedBox.shrink()
+                                    : Padding(
+                                        padding: const EdgeInsets.only(bottom: 14),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.success.withValues(
+                                              alpha: 0.12,
+                                            ),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: AppColors.success.withValues(
+                                                alpha: 0.3,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.check_circle_rounded,
+                                                color: AppColors.success,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Text(
+                                                  _successMessage!,
+                                                  style: const TextStyle(
+                                                    color: AppColors.success,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                              ],
+                              ),
 
                               // Error Alert Banner
-                              if (_errorMessage != null) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.error.withValues(
-                                      alpha: 0.1,
-                                    ),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: AppColors.error.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.error_outline_rounded,
-                                        color: AppColors.error,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          _errorMessage!,
-                                          style: const TextStyle(
-                                            color: AppColors.error,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
+                              AppAnimatedBanner(
+                                visible: _errorMessage != null,
+                                child: _errorMessage == null
+                                    ? const SizedBox.shrink()
+                                    : Padding(
+                                        padding: const EdgeInsets.only(bottom: 14),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.error.withValues(
+                                              alpha: 0.1,
+                                            ),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: AppColors.error.withValues(
+                                                alpha: 0.3,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.error_outline_rounded,
+                                                color: AppColors.error,
+                                                size: 18,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Text(
+                                                  _errorMessage!,
+                                                  style: const TextStyle(
+                                                    color: AppColors.error,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                              ],
+                              ),
 
                               // Full Name (Only for Registration)
                               if (_isSignUp) ...[
@@ -709,30 +719,29 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                     borderRadius: BorderRadius.circular(14),
                                     onTap: _isLoading
                                         ? null
-                                        : _handleAuthSubmit,
+                                        : () {
+                                            HapticFeedback.lightImpact();
+                                            _handleAuthSubmit();
+                                          },
                                     child: Center(
-                                      child: _isLoading
-                                          ? const SizedBox(
-                                              width: 22,
-                                              height: 22,
-                                              child: CircularProgressIndicator(
-                                                color: Colors.white,
-                                                strokeWidth: 2.5,
-                                              ),
-                                            )
-                                          : Text(
-                                              _isSignUp
-                                                  ? 'Register Student Account'
-                                                  : (_selectedRoleIndex == 1
-                                                        ? 'Proceed to 2-Step Verification'
-                                                        : 'Sign In to TalentLOQ'),
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w700,
-                                                letterSpacing: 0.2,
-                                              ),
-                                            ),
+                                      child: AppLoadingSwitcher(
+                                        isLoading: _isLoading,
+                                        spinnerSize: 22,
+                                        child: Text(
+                                          _isSignUp
+                                              ? 'Register Student Account'
+                                              : (_selectedRoleIndex == 1
+                                                    ? 'Proceed to 2-Step Verification'
+                                                    : 'Sign In to TalentLOQ'),
+                                          key: ValueKey('$_isSignUp-$_selectedRoleIndex'),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.2,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1087,36 +1096,46 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
             ),
           ),
           const SizedBox(height: 16),
-          if (_error != null) ...[
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-              ),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: AppColors.error, fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (_info != null) ...[
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
-              ),
-              child: Text(
-                _info!,
-                style: const TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
+          AppAnimatedBanner(
+            visible: _error != null,
+            child: _error == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(color: AppColors.error, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+          ),
+          AppAnimatedBanner(
+            visible: _info != null,
+            child: _info == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+                      ),
+                      child: Text(
+                        _info!,
+                        style: const TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+          ),
           if (_step == 1) ...[
             TextField(
               controller: _emailCtrl,
@@ -1131,16 +1150,23 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
             ),
             const SizedBox(height: 18),
             ElevatedButton(
-              onPressed: _isLoading ? null : _handleSendOtp,
+              onPressed: _isLoading
+                  ? null
+                  : () {
+                      HapticFeedback.lightImpact();
+                      _handleSendOtp();
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF4F46E5),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: _isLoading
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('Send Verification Code', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: AppLoadingSwitcher(
+                isLoading: _isLoading,
+                spinnerSize: 20,
+                child: const Text('Send Verification Code', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
             ),
           ] else ...[
             TextField(
@@ -1186,16 +1212,23 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
             ),
             const SizedBox(height: 18),
             ElevatedButton(
-              onPressed: _isLoading ? null : _handleResetPassword,
+              onPressed: _isLoading
+                  ? null
+                  : () {
+                      HapticFeedback.lightImpact();
+                      _handleResetPassword();
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF4F46E5),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: _isLoading
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : const Text('Reset Password', style: TextStyle(fontWeight: FontWeight.w700)),
+              child: AppLoadingSwitcher(
+                isLoading: _isLoading,
+                spinnerSize: 20,
+                child: const Text('Reset Password', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
             ),
             const SizedBox(height: 8),
             TextButton(

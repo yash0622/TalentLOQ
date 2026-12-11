@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../theme/app_colors.dart';
 import '../../services/token_storage_service.dart';
@@ -168,10 +170,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
         actions: [
           TextButton.icon(
-            onPressed: _isSaving ? null : _saveProfile,
-            icon: _isSaving
-                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.check_rounded, size: 20),
+            onPressed: _isSaving
+                ? null
+                : () {
+                    HapticFeedback.lightImpact();
+                    _saveProfile();
+                  },
+            icon: AppLoadingSwitcher(
+              isLoading: _isSaving,
+              spinnerSize: 14,
+              spinnerColor: AppColors.lightPrimary,
+              child: const Icon(Icons.check_rounded, size: 20),
+            ),
             label: const Text('Save', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 8),

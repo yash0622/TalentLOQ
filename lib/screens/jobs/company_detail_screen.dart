@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import '../../services/drive_service.dart';
 import '../../services/application_visibility_state.dart';
 import '../../services/token_storage_service.dart';
@@ -736,27 +738,26 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                     child: ElevatedButton(
                       onPressed: (_hasApplied || _isApplying)
                           ? null
-                          : _handleApply,
+                          : () {
+                              HapticFeedback.lightImpact();
+                              _handleApply();
+                            },
                       style: ElevatedButton.styleFrom(
                         minimumSize: const Size.fromHeight(48),
                         backgroundColor: _hasApplied ? AppColors.success : null,
                       ),
-                      child: _isApplying
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : Text(
-                              _hasApplied ? '✔ Applied' : 'Apply Now',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                      child: AppLoadingSwitcher(
+                        isLoading: _isApplying,
+                        spinnerSize: 20,
+                        child: Text(
+                          _hasApplied ? '✔ Applied' : 'Apply Now',
+                          key: ValueKey(_hasApplied),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

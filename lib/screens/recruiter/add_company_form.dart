@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/motion/app_motion.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
@@ -871,6 +873,7 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
                         onPressed: _isSubmitting
                             ? null
                             : () {
+                                HapticFeedback.lightImpact();
                                 if (_currentStep < 4) {
                                   setState(() => _currentStep += 1);
                                 } else {
@@ -880,13 +883,10 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size.fromHeight(48),
                         ),
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                              )
-                            : Text(_currentStep == 4 ? (isEdit ? 'Update Listing' : 'Submit & Post Listing') : 'Next Step'),
+                        child: AppLoadingSwitcher(
+                          isLoading: _isSubmitting,
+                          child: Text(_currentStep == 4 ? (isEdit ? 'Update Listing' : 'Submit & Post Listing') : 'Next Step'),
+                        ),
                       ),
                     ),
                     if (_currentStep > 0) ...[

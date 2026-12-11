@@ -659,39 +659,37 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
               final item = navItems[index];
 
               return Expanded(
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: () => setState(() => _currentTab = index),
-                    child: AnimatedContainer(
-                      duration: AppMotion.duration(context, AppMotion.fast),
-                      curve: AppMotion.standard,
-                      decoration: BoxDecoration(
-                        color: isSelected ? activePillBg : Colors.transparent,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            isSelected ? item.activeIcon : item.icon,
-                            size: 22,
+                child: AppScaleOnTap(
+                  enableHaptics: true,
+                  pressedScale: 0.96,
+                  onTap: () => setState(() => _currentTab = index),
+                  child: AnimatedContainer(
+                    duration: AppMotion.duration(context, AppMotion.fast),
+                    curve: AppMotion.standard,
+                    decoration: BoxDecoration(
+                      color: isSelected ? activePillBg : Colors.transparent,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isSelected ? item.activeIcon : item.icon,
+                          size: 22,
+                          color: isSelected ? primaryColor : inactiveColor,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                             color: isSelected ? primaryColor : inactiveColor,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                              color: isSelected ? primaryColor : inactiveColor,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

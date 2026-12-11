@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../services/drive_service.dart';
@@ -190,16 +191,17 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
                   final isEligible = item['is_eligible'] ?? true;
                   final snippet = item['description'] ?? '';
 
-                  return Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                        color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                  return AppScaleOnTap(
+                    enableHaptics: true,
+                    pressedScale: 0.98,
+                    onTap: () => _openDetail(item),
+                    child: Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                        ),
                       ),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => _openDetail(item),
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Column(
