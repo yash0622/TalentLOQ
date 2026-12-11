@@ -1,24 +1,20 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'core/motion/app_motion.dart';
 import 'navigation/main_navigation_wrapper.dart';
 import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    FlutterNativeSplash.remove();
-  } catch (_) {}
-
-  // Initialize Firebase and Notification Services
-  try {
-    await NotificationService.instance.initialize();
-  } catch (e) {
-    debugPrint('NotificationService init error: $e');
-  }
-
   runApp(const TalentLOQApp());
+
+  // Initialize Firebase and Notification Services without blocking first-frame startup
+  unawaited(
+    NotificationService.instance.initialize().catchError((Object e) {
+      debugPrint('NotificationService init error: $e');
+    }),
+  );
 }
 
 class TalentLOQApp extends StatefulWidget {
@@ -48,16 +44,18 @@ class _TalentLOQAppState extends State<TalentLOQApp> {
 
   /// Non-critical initialization deferred until after the first frame renders.
   void _deferredInit() {
-    // Pre-cache primary brand assets so they are decoded in GPU memory before navigation
+    // Pre-cache primary lightweight brand marks used on initial tabs & AI chat
     if (mounted) {
-      precacheImage(const AssetImage('assets/logo/talentloq_horizontal_logo_transparent.png'), context);
-      precacheImage(const AssetImage('assets/logo/talentloq_horizontal_logo.png'), context);
       precacheImage(const AssetImage('assets/logo/talentloq_icon_only.png'), context);
+      precacheImage(const AssetImage('assets/logo/talentloq_agent_icon.png'), context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final platformReduced =
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+
     return MaterialApp(
       navigatorKey: NotificationService.navigatorKey,
       title: 'TalentLOQ',
@@ -65,8 +63,8 @@ class _TalentLOQAppState extends State<TalentLOQApp> {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: _themeMode,
-      themeAnimationDuration: AppMotion.normal,
-      themeAnimationCurve: AppMotion.standard,
+      themeAnimationDuration: platformReduced ? Duration.zero : AppMotion.normal,
+      themeAnimationCurve: AppMotion.motionStandard,
       home: MainNavigationWrapper(
         themeMode: _themeMode,
         onToggleTheme: _toggleTheme,

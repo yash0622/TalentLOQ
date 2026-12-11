@@ -35,7 +35,7 @@ class SuggestionChips extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const ChatBrandGlyph(size: 36),
+              const ChatBrandGlyph(size: 44),
               const SizedBox(height: 16),
               Text(
                 title,

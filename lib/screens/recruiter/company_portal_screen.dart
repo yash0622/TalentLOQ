@@ -32,15 +32,15 @@ class CompanyPortalScreen extends StatefulWidget {
 class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final RecruiterService _recruiterService = RecruiterService();
-  bool _isLoadingListings = false;
+  bool _isLoadingListings = true;
   List<dynamic> _realListings = [];
-  bool _isLoadingBroadcasts = false;
+  bool _isLoadingBroadcasts = true;
   List<Map<String, dynamic>> _broadcasts = [];
-  bool _isLoadingValidation = false;
+  bool _isLoadingValidation = true;
   List<Map<String, dynamic>> _validationApplicants = [];
   List<Map<String, dynamic>> _allValidationApplicants = [];
   String _selectedValidationFilter = 'all';
-  bool _isLoadingInterviews = false;
+  bool _isLoadingInterviews = true;
   List<Map<String, dynamic>> _scheduledInterviews = [];
 
   @override
@@ -48,10 +48,10 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
     _tabController.addListener(_handleTabChange);
-    _fetchListings();
-    _fetchBroadcasts();
-    _fetchValidationApplicants();
-    _fetchScheduledInterviews();
+    _fetchListings(showLoader: false);
+    _fetchBroadcasts(showLoader: false);
+    _fetchValidationApplicants(showLoader: false);
+    _fetchScheduledInterviews(showLoader: false);
   }
 
   void _handleTabChange() {
@@ -65,8 +65,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     }
   }
 
-  Future<void> _fetchListings() async {
-    setState(() => _isLoadingListings = true);
+  Future<void> _fetchListings({bool showLoader = true}) async {
+    if (showLoader && mounted) setState(() => _isLoadingListings = true);
     final list = await _recruiterService.getRecruiterListings();
     if (mounted) {
       setState(() {
@@ -76,8 +76,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     }
   }
 
-  Future<void> _fetchBroadcasts() async {
-    setState(() => _isLoadingBroadcasts = true);
+  Future<void> _fetchBroadcasts({bool showLoader = true}) async {
+    if (showLoader && mounted) setState(() => _isLoadingBroadcasts = true);
     final list = await _recruiterService.getAnnouncements();
     if (mounted) {
       setState(() {
@@ -125,8 +125,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     );
   }
 
-  Future<void> _fetchValidationApplicants() async {
-    setState(() => _isLoadingValidation = true);
+  Future<void> _fetchValidationApplicants({bool showLoader = true}) async {
+    if (showLoader && mounted) setState(() => _isLoadingValidation = true);
     final list = await _recruiterService.getValidationApplicants();
     if (mounted) {
       setState(() {
@@ -137,8 +137,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     }
   }
 
-  Future<void> _fetchScheduledInterviews() async {
-    setState(() => _isLoadingInterviews = true);
+  Future<void> _fetchScheduledInterviews({bool showLoader = true}) async {
+    if (showLoader && mounted) setState(() => _isLoadingInterviews = true);
     final list = await InterviewService().getMyInterviews();
     if (mounted) {
       setState(() {
@@ -1739,7 +1739,13 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
             ),
             const SizedBox(height: 12),
             if (_isLoadingBroadcasts)
-              const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+              const Column(
+                children: [
+                  DriveCardSkeleton(),
+                  SizedBox(height: 12),
+                  DriveCardSkeleton(),
+                ],
+              )
             else if (_broadcasts.isEmpty)
               const Card(
                 child: Padding(

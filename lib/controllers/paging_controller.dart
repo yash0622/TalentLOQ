@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion/app_motion.dart';
 import '../utils/perf_logger.dart';
 
 /// Generic model representing a paginated API response.
@@ -48,6 +49,7 @@ class PagingController<T> extends ChangeNotifier {
   bool _isLoading = true;
   bool _isFetchingNextPage = false;
   String? _error;
+  DateTime? _lastScrollCheck;
 
   PagingController({
     required this.fetchPage,
@@ -70,9 +72,15 @@ class PagingController<T> extends ChangeNotifier {
 
   void _onScroll() {
     if (!scrollController.hasClients) return;
+    final now = DateTime.now();
+    if (_lastScrollCheck != null &&
+        now.difference(_lastScrollCheck!) < AppMotion.scrollThrottle) {
+      return;
+    }
+    _lastScrollCheck = now;
     final maxScroll = scrollController.position.maxScrollExtent;
     final currentScroll = scrollController.position.pixels;
-    
+
     // Trigger next page fetch when user scrolls within ~200px of the list end
     if (maxScroll - currentScroll <= 200) {
       fetchNextPage();

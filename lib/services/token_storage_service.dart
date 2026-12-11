@@ -46,13 +46,34 @@ class TokenStorageService {
     await _storage.write(key: _keyIsLoggedIn, value: isLoggedIn ? 'true' : 'false');
   }
 
+  /// Reads auth session fields in a single parallel Keystore batch for fast startup.
+  Future<({bool isLoggedIn, String? accessToken, String? refreshToken, String? role})>
+      getSessionSnapshot() async {
+    final results = await Future.wait<String?>([
+      _storage.read(key: _keyIsLoggedIn),
+      _storage.read(key: _keyAccessToken),
+      _storage.read(key: _keyRefreshToken),
+      _storage.read(key: _keyUserRole),
+    ]);
+    final status = results[0];
+    final accessToken = results[1];
+    final refreshToken = results[2];
+    final role = results[3];
+    final isLoggedIn = status == 'true' ||
+        (accessToken != null && accessToken.isNotEmpty) ||
+        (refreshToken != null && refreshToken.isNotEmpty);
+    return (
+      isLoggedIn: isLoggedIn,
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      role: role,
+    );
+  }
+
   /// Check if user is logged in
   Future<bool> getIsLoggedIn() async {
-    final status = await _storage.read(key: _keyIsLoggedIn);
-    if (status == 'true') return true;
-    final token = await getAccessToken();
-    final refresh = await getRefreshToken();
-    return (token != null && token.isNotEmpty) || (refresh != null && refresh.isNotEmpty);
+    final snap = await getSessionSnapshot();
+    return snap.isLoggedIn;
   }
 
 

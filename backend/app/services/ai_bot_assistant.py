@@ -2,7 +2,7 @@ import re
 import uuid
 import logging
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 
 from app.database import chat_messages_collection, students_collection
 
@@ -155,9 +155,9 @@ class AiBotAssistant:
         """Processes incoming student message to AI Bot, updates criteria, and persists response."""
         from app.database import drives_collection, users_collection
 
-        student = await students_collection.find_one({
+        student: Dict[str, Any] = await students_collection.find_one({
             "$or": [{"user_id": student_user_id}, {"student_id": student_user_id}],
-        })
+        }) or {}
         if not student:
             user_doc = await users_collection.find_one({
                 "$or": [{"user_id": student_user_id}]
@@ -170,7 +170,8 @@ class AiBotAssistant:
             }
 
         clean_text = message_text.lower().strip()
-        first_name = (student.get("full_name") or "there").split()[0]
+        raw_name = student.get("full_name")
+        first_name = raw_name.split()[0] if isinstance(raw_name, str) and raw_name.strip() else "there"
 
         # 1. Handle Greetings
         if clean_text in ["hello", "hi", "hey", "hello!", "hi!", "hey!", "help", "who are you", "who are you?"]:
@@ -193,10 +194,15 @@ class AiBotAssistant:
             cursor = drives_collection.find({"status": "published"}, drive_proj).limit(50)
             drives = await cursor.to_list(length=50)
 
-            # Check matching keywords in user query (e.g. ai, ml, python, etc.)
-            query_keywords = [k for k in ["ai", "ml", "ai/ml", "data science", "python", "software", "cloud", "backend"] if k in clean_text]
+            # Check matching keywords in user query (without misrouting unrelated domains to AI/ML)
+            known_domains = [
+                "ai/ml", "ai", "ml", "data science", "python", "software",
+                "cloud", "backend", "frontend", "flutter", "react", "java", "devops",
+            ]
+            query_keywords = [k for k in known_domains if re.search(r'\b' + re.escape(k) + r'\b', clean_text)]
             if not query_keywords:
-                query_keywords = ["ai", "ml", "software"]
+                stopwords = {"how", "many", "companies", "which", "show", "list", "any", "having", "are", "there", "in", "for", "the", "with", "drives", "roles"}
+                query_keywords = [w for w in re.findall(r'[a-z0-9/+#-]+', clean_text) if len(w) >= 2 and w not in stopwords]
 
             matching = []
             for d in drives:
@@ -204,7 +210,7 @@ class AiBotAssistant:
                 title = str(d.get("drive_title", "")).lower()
                 desc = str(d.get("description", "")).lower()
                 combined = f"{title} {' '.join(req_skills)} {desc}"
-                if any(qk in combined for qk in query_keywords):
+                if not query_keywords or any(qk in combined for qk in query_keywords):
                     matching.append(d)
 
             if matching:
@@ -216,11 +222,12 @@ class AiBotAssistant:
                     ctc_info = f" ({c_min/100000:.1f} LPA)" if c_min and c_min > 50000 else ""
                     lines.append(f"• {c_name} — {d_title}{ctc_info}")
 
+                example_topic = query_keywords[0].upper() if query_keywords else "AI/ML"
                 reply_text = (
                     f"There are currently {len(matching)} active placement drive(s) matching your inquiry:\n\n"
                     + "\n".join(lines) +
                     "\n\nTo have me automatically apply for eligible opportunities like these, simply instruct me:\n"
-                    f'"Apply for upcoming companies in {query_keywords[0].upper()} with your desired salary range."'
+                    f'"Apply for upcoming companies in {example_topic} with your desired salary range."'
                 )
             else:
                 reply_text = (
@@ -236,7 +243,8 @@ class AiBotAssistant:
             "current criteria", "current preferences", "what is my criteria", "what are my preferences"
         ]):
             from app.models import DEFAULT_CAREER_PREFERENCES
-            stored = student.get("career_preferences") or DEFAULT_CAREER_PREFERENCES
+            raw_pref = student.get("career_preferences")
+            stored: Dict[str, Any] = raw_pref if isinstance(raw_pref, dict) else DEFAULT_CAREER_PREFERENCES
             roles = stored.get("target_roles") or []
             domains = stored.get("preferred_domains") or []
             min_ctc = stored.get("min_ctc_lpa", 0.0)
@@ -274,7 +282,9 @@ class AiBotAssistant:
 
             # Re-embed vector
             from app.services.hybrid_matcher import get_text_embedding_async
-            summary = f"Target Roles: {', '.join(parsed['target_roles'])}. Skills: {', '.join(student.get('skills', []))}"
+            raw_skills = student.get("skills")
+            skills_list = [str(s) for s in raw_skills] if isinstance(raw_skills, list) else []
+            summary = f"Target Roles: {', '.join(parsed['target_roles'])}. Skills: {', '.join(skills_list)}"
             vec = await get_text_embedding_async(summary)
             if vec:
                 update_data["preferences_vector"] = vec

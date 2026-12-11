@@ -132,7 +132,7 @@ async def centralized_exception_handler(request: Request, exc: Exception):
         content={"detail": "Internal server error. Please contact system administrator."}
     )
 
-from app.routers import auth, admin_audit, recruiter, announcements, companies, drives_recruiter, drives_student, files, chat, interviews, documents, notifications
+from app.routers import auth, admin_audit, recruiter, recruiter_documents, announcements, companies, drives_recruiter, drives_student, files, chat, interviews, documents, notifications
 
 # Include Routers
 app.include_router(files.router)
@@ -141,6 +141,7 @@ app.include_router(documents.router)
 app.include_router(documents.profile_router)
 app.include_router(admin_audit.router)
 app.include_router(recruiter.router)
+app.include_router(recruiter_documents.router)
 app.include_router(announcements.router)
 app.include_router(companies.router)
 app.include_router(drives_recruiter.router)

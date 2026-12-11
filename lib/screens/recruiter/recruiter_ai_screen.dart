@@ -7,6 +7,8 @@ import '../../core/theme/chat_theme.dart';
 import '../../mock_data/mock_data.dart';
 import '../../services/chat_service.dart';
 import '../../utils/chat_date_util.dart';
+import '../../widgets/chat/assistant_message.dart';
+import '../../widgets/chat/thinking_indicator.dart';
 import '../../widgets/skeleton_widgets.dart';
 import '../chat/chat_screen.dart';
 import 'candidate_detail_screen.dart';
@@ -71,8 +73,22 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
           } else {
             final existingIds = _messages.map((m) => m.id).toSet();
             for (final m in history) {
-              if (!existingIds.contains(m.id)) {
+              if (existingIds.contains(m.id)) continue;
+              final optimisticIdx = m.isMe
+                  ? _messages.lastIndexWhere(
+                      (existing) =>
+                          existing.isMe &&
+                          existing.id.startsWith('user-') &&
+                          existing.text == m.text,
+                    )
+                  : -1;
+              if (optimisticIdx != -1) {
+                existingIds.remove(_messages[optimisticIdx].id);
+                _messages[optimisticIdx] = m;
+                existingIds.add(m.id);
+              } else {
                 _messages.add(m);
+                existingIds.add(m.id);
               }
             }
           }
@@ -125,7 +141,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
   }
 
   Future<void> _deleteSession(String sessionId) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -169,9 +185,6 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
           setState(() => _messages[idx] = result.userMessage);
         }
       }
-      if (result?.botResponse == null) {
-        await _loadMessages(targetId, false);
-      }
       _loadAiSessions();
     }
     return result?.botResponse;
@@ -179,7 +192,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
 
 
   Future<void> _showClearChatDialog() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -289,6 +302,16 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
             widget.conversation.time = msg.time;
           });
         },
+        onMessageFeedback: (msg, fb) {
+          final rating = fb == MessageFeedback.thumbsUp
+              ? 'up'
+              : (fb == MessageFeedback.thumbsDown ? 'down' : 'none');
+          _chatService.submitFeedback(
+            messageId: msg.id,
+            conversationId: widget.conversation.id,
+            rating: rating,
+          );
+        },
         onSendMessage: _sendPromptToAgent,
       ),
     );
@@ -304,14 +327,23 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
         onPressed: widget.onBack,
       ),
       titleSpacing: 0,
-      title: Text(
-        'TalentLOQ Agent',
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.3,
-          color: isDark ? Colors.white : const Color(0xFF0F172A),
-        ),
+      title: Row(
+        children: [
+          const ChatBrandGlyph(size: 24),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              'TalentLOQ Agent',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                color: isDark ? Colors.white : const Color(0xFF0F172A),
+              ),
+            ),
+          ),
+        ],
       ),
       actions: [
         IconButton(
@@ -617,37 +649,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
   Widget _buildCandidateCardsList(List<Map<String, dynamic>> cards, bool isDark) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xFF8B5CF6).withValues(alpha: isDark ? 0.2 : 0.1),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-              width: 0.8,
-            ),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.verified_user_rounded, size: 13, color: Color(0xFF8B5CF6)),
-              SizedBox(width: 5),
-              Text(
-                'RETRIEVED CANDIDATE DOSSIERS',
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                  color: Color(0xFF8B5CF6),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        ...cards.map((cand) => _buildSingleCandidateCard(cand, isDark)),
-      ],
+      children: cards.map((cand) => _buildSingleCandidateCard(cand, isDark)).toList(),
     );
   }
 

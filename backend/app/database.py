@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import weakref
 import motor.motor_asyncio
 from pymongo import MongoClient
 from app.config import settings
@@ -11,15 +12,29 @@ async_client = motor.motor_asyncio.AsyncIOMotorClient(settings.MONGODB_URL)
 async_db = async_client[settings.DATABASE_NAME]
 grid_fs = motor.motor_asyncio.AsyncIOMotorGridFSBucket(async_db)
 
-def get_grid_fs():
+# Loop-keyed cache prevents creating/leaking new Motor connection pools per call in pytest
+_loop_clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, motor.motor_asyncio.AsyncIOMotorClient]" = weakref.WeakKeyDictionary()
+
+def get_loop_db():
+    """Returns the Motor database bound to the currently running event loop without leaking clients."""
     try:
         loop = asyncio.get_running_loop()
         if async_client.get_io_loop() != loop:
-            scoped = motor.motor_asyncio.AsyncIOMotorClient(settings.MONGODB_URL)
-            return motor.motor_asyncio.AsyncIOMotorGridFSBucket(scoped[settings.DATABASE_NAME])
+            client = _loop_clients.get(loop)
+            if client is None:
+                client = motor.motor_asyncio.AsyncIOMotorClient(settings.MONGODB_URL)
+                _loop_clients[loop] = client
+            return client[settings.DATABASE_NAME]
     except Exception:
         pass
-    return motor.motor_asyncio.AsyncIOMotorGridFSBucket(async_db)
+    return async_db
+
+def get_loop_collection(col_name: str):
+    """Returns a loop-safe Motor collection for the given name."""
+    return get_loop_db()[col_name]
+
+def get_grid_fs():
+    return motor.motor_asyncio.AsyncIOMotorGridFSBucket(get_loop_db())
 
 # Synchronous PyMongo Client for Scripts & Seed Tasks (Lazily Loaded)
 _sync_client = None
@@ -76,25 +91,11 @@ notification_preferences_collection = async_db["notification_preferences"]
 
 def get_ai_match_cache_collection():
     """Returns loop-resilient Motor collection for AI Match caching."""
-    try:
-        loop = asyncio.get_running_loop()
-        if async_client.get_io_loop() != loop:
-            scoped = motor.motor_asyncio.AsyncIOMotorClient(settings.MONGODB_URL)
-            return scoped[settings.DATABASE_NAME]["ai_match_cache"]
-    except Exception:
-        pass
-    return ai_match_cache_collection
+    return get_loop_collection("ai_match_cache")
 
 def get_agent_runs_collection():
     """Returns loop-resilient Motor collection for agent_runs."""
-    try:
-        loop = asyncio.get_running_loop()
-        if async_client.get_io_loop() != loop:
-            scoped = motor.motor_asyncio.AsyncIOMotorClient(settings.MONGODB_URL)
-            return scoped[settings.DATABASE_NAME]["agent_runs"]
-    except Exception:
-        pass
-    return agent_runs_collection
+    return get_loop_collection("agent_runs")
 
 async def init_db_indexes():
     """Configure MongoDB indexes for unique constraints, fast lookups, and TTL auto-deletion."""

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 class ChatTheme extends ThemeExtension<ChatTheme> {
   final Color background;
   final Color userBubble;
+  final Color userBubbleText;
   final Color textPrimary;
   final Color textSecondary;
   final Color divider;
@@ -20,6 +21,7 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
   const ChatTheme({
     required this.background,
     required this.userBubble,
+    required this.userBubbleText,
     required this.textPrimary,
     required this.textSecondary,
     required this.divider,
@@ -46,15 +48,16 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
   );
 
   static const ChatTheme light = ChatTheme(
-    background: Color(0xFFFAF9F5),
-    userBubble: Color(0xFFF0EEE6),
+    background: Color(0xFFFFFFFF),
+    userBubble: Color(0xFF111111),
+    userBubbleText: Color(0xFFFFFFFF),
     textPrimary: Color(0xFF1A1917),
     textSecondary: Color(0xFF6B6963),
-    divider: Color(0xFFE6E3DA),
-    accent: Color(0xFFD97757),
+    divider: Color(0xFFE5E7EB),
+    accent: Color(0xFF00A884),
     composerSurface: Color(0xFFFFFFFF),
-    codeSurface: Color(0xFFF2EFE7),
-    codeHeaderSurface: Color(0xFFE8E4DA),
+    codeSurface: Color(0xFFF6F7F9),
+    codeHeaderSurface: Color(0xFFECEFF3),
     composerShadowColor: Color(0x0F000000),
     composerShadowBlur: 20.0,
     composerShadowOffsetY: 4.0,
@@ -62,11 +65,12 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
 
   static const ChatTheme dark = ChatTheme(
     background: Color(0xFF262624),
-    userBubble: Color(0xFF3A3A37),
+    userBubble: Color(0xFF111111),
+    userBubbleText: Color(0xFFFFFFFF),
     textPrimary: Color(0xFFECEAE3),
     textSecondary: Color(0xFFA3A096),
     divider: Color(0xFF383834),
-    accent: Color(0xFFD97757),
+    accent: Color(0xFF00A884),
     composerSurface: Color(0xFF30302D),
     codeSurface: Color(0xFF1C1C1A),
     codeHeaderSurface: Color(0xFF2B2B28),
@@ -116,6 +120,7 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
   ChatTheme copyWith({
     Color? background,
     Color? userBubble,
+    Color? userBubbleText,
     Color? textPrimary,
     Color? textSecondary,
     Color? divider,
@@ -130,6 +135,7 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
     return ChatTheme(
       background: background ?? this.background,
       userBubble: userBubble ?? this.userBubble,
+      userBubbleText: userBubbleText ?? this.userBubbleText,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       divider: divider ?? this.divider,
@@ -150,6 +156,8 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
     return ChatTheme(
       background: Color.lerp(background, other.background, t) ?? background,
       userBubble: Color.lerp(userBubble, other.userBubble, t) ?? userBubble,
+      userBubbleText:
+          Color.lerp(userBubbleText, other.userBubbleText, t) ?? userBubbleText,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t) ?? textPrimary,
       textSecondary:
           Color.lerp(textSecondary, other.textSecondary, t) ?? textSecondary,

@@ -83,23 +83,30 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
       vsync: this,
       duration: AppMotion.scanPulse,
     );
-
-    if (widget.status == DocumentScanStatus.processing) {
-      _sweepController.repeat();
-      _pulseController.repeat(reverse: true);
-    }
   }
 
-  @override
-  void didUpdateWidget(DocumentCardScanOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.status == DocumentScanStatus.processing) {
+  void _syncTicker() {
+    final reduce = AppMotion.reduceMotion(context);
+    final active = widget.status == DocumentScanStatus.processing && !reduce;
+    if (active) {
       if (!_sweepController.isAnimating) _sweepController.repeat();
       if (!_pulseController.isAnimating) _pulseController.repeat(reverse: true);
     } else {
       if (_sweepController.isAnimating) _sweepController.stop();
       if (_pulseController.isAnimating) _pulseController.stop();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(DocumentCardScanOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTicker();
   }
 
   @override
@@ -111,7 +118,7 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final reduceMotion = AppMotion.reduceMotion(context);
 
     return Semantics(
       liveRegion: true,
@@ -129,7 +136,8 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
           }
 
           // Processing status (looping sweep + shimmer)
-          return AnimatedBuilder(
+          return RepaintBoundary(
+            child: AnimatedBuilder(
             animation: Listenable.merge([_sweepController, _pulseController]),
             builder: (context, child) {
               final pulseValue = reduceMotion ? 0.5 : _pulseController.value;
@@ -276,6 +284,7 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                 ),
               );
             },
+          ),
           );
         },
       ),
@@ -370,13 +379,17 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                     ),
                   ),
                   if (widget.onDismiss != null) ...[
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: widget.onDismiss,
-                      borderRadius: BorderRadius.circular(10),
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(Icons.close_rounded, size: 15, color: AppColors.error),
+                    const SizedBox(width: 4),
+                    Semantics(
+                      button: true,
+                      label: 'Dismiss error',
+                      child: AppScaleOnTap(
+                        onTap: widget.onDismiss,
+                        child: const SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Icon(Icons.close_rounded, size: 16, color: AppColors.error),
+                        ),
                       ),
                     ),
                   ],
@@ -384,24 +397,25 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
               ),
               if (widget.onRetry != null) ...[
                 const SizedBox(height: 6),
-                InkWell(
+                AppScaleOnTap(
+                  enableHaptics: true,
                   onTap: widget.onRetry,
-                  borderRadius: BorderRadius.circular(6),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
                       color: AppColors.error,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.refresh_rounded, size: 12, color: Colors.white),
-                        SizedBox(width: 4),
+                        Icon(Icons.refresh_rounded, size: 14, color: Colors.white),
+                        SizedBox(width: 5),
                         Text(
                           'Retry Scan',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
                           ),

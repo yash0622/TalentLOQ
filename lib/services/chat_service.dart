@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import '../models/models.dart';
 import '../network/api_client.dart';
 import '../mock_data/mock_data.dart';
@@ -86,6 +88,42 @@ class ChatService {
     return MockData.conversationMessages[conversationId] ?? [];
   }
 
+  static bool _isAiBotTarget(String recipientId, String? conversationId) {
+    return recipientId == 'ai_bot' ||
+        recipientId == 'recruiter_ai_bot' ||
+        (conversationId?.contains('ai_bot') ?? false);
+  }
+
+  static String? _extractErrorDetail(dynamic data) {
+    if (data is Map && data['detail'] != null) {
+      final detail = data['detail'].toString().trim();
+      if (detail.isNotEmpty) return detail;
+    }
+    return null;
+  }
+
+  String _describeAiChatError(DioException error) {
+    final statusCode = error.response?.statusCode;
+    final detail = _extractErrorDetail(error.response?.data);
+    if (statusCode == 401) {
+      return detail ?? 'Session expired. Please sign out and log back in.';
+    }
+    if (detail != null) return detail;
+    if (error.type == DioExceptionType.receiveTimeout) {
+      return 'The assistant took too long to respond. Please try again.';
+    }
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.unknown) {
+      final baseUrl = _apiClient.dio.options.baseUrl;
+      return 'Cannot reach server at $baseUrl. '
+          'Connect USB (adb reverse tcp:8000 tcp:8000) or run with '
+          '--dart-define=API_URL=http://<PC_IP>:8000.';
+    }
+    return 'Assistant request failed (${statusCode ?? error.type.name}).';
+  }
+
   /// Send chat message via backend API
   Future<SendMessageResult?> sendMessage({
     required String recipientId,
@@ -93,6 +131,7 @@ class ChatService {
     String? conversationId,
     String? recipientName,
   }) async {
+    final isAiBot = _isAiBotTarget(recipientId, conversationId);
     try {
       final payload = <String, dynamic>{
         'recipient_id': recipientId,
@@ -101,7 +140,13 @@ class ChatService {
       if (conversationId != null) payload['conversation_id'] = conversationId;
       if (recipientName != null) payload['recipient_name'] = recipientName;
 
-      final response = await _apiClient.dio.post('/chat/messages', data: payload);
+      final response = await _apiClient.dio.post(
+        '/chat/messages',
+        data: payload,
+        options: isAiBot
+            ? Options(receiveTimeout: const Duration(seconds: 60))
+            : null,
+      );
       if (response.statusCode == 201 && response.data is Map) {
         final m = Map<String, dynamic>.from(response.data as Map);
         final newMsg = ChatMessage(
@@ -139,7 +184,19 @@ class ChatService {
 
         return SendMessageResult(userMessage: newMsg, botResponse: botMsg);
       }
-    } catch (_) {}
+      if (isAiBot) {
+        final detail = _extractErrorDetail(response.data);
+        throw Exception(
+          detail ?? 'Unexpected response from assistant (${response.statusCode}).',
+        );
+      }
+    } on DioException catch (e) {
+      if (isAiBot) {
+        throw Exception(_describeAiChatError(e));
+      }
+    } catch (e) {
+      if (isAiBot) rethrow;
+    }
 
     final fallbackMsg = ChatMessage(
       id: 'msg-${DateTime.now().millisecondsSinceEpoch}',
@@ -197,5 +254,26 @@ class ChatService {
       }
     } catch (_) {}
     return [];
+  }
+
+  /// Submit thumbs-up / thumbs-down feedback for an AI assistant message.
+  Future<bool> submitFeedback({
+    required String messageId,
+    required String conversationId,
+    required String rating,
+  }) async {
+    try {
+      final response = await _apiClient.dio.post(
+        '/chat/feedback',
+        data: {
+          'message_id': messageId,
+          'conversation_id': conversationId,
+          'rating': rating,
+        },
+      );
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 }

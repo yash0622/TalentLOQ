@@ -22,6 +22,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool _isSignUp = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
+  int _errorShakeCount = 0;
   String? _errorMessage;
   String? _successMessage;
   DateTime? _lastBackPressTime;
@@ -89,6 +90,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         if (_selectedRoleIndex == 1) {
           setState(() {
             _isLoading = false;
+            _errorShakeCount++;
             _errorMessage =
                 'Recruiter accounts cannot self-register. Please use the reserved recruiter login.';
           });
@@ -134,6 +136,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           }
         } else if (result.status == AuthStatus.untrustedDeviceBlocked) {
           setState(() {
+            _errorShakeCount++;
             _errorMessage =
                 result.message ??
                 'Unrecognized device. Check your email for a verification link.';
@@ -142,12 +145,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           widget.onLoginComplete();
         } else {
           setState(() {
+            _errorShakeCount++;
             _errorMessage = result.message ?? 'Authentication failed';
           });
         }
       }
     } catch (e) {
       setState(() {
+        _errorShakeCount++;
         _errorMessage = e.toString().replaceAll('Exception: ', '');
       });
     } finally {
@@ -158,49 +163,54 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _buildPasswordStrengthIndicator() {
-    final pwd = _passwordController.text;
-    if (pwd.isEmpty) return const SizedBox.shrink();
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _passwordController,
+      builder: (context, value, _) {
+        final pwd = value.text;
+        if (pwd.isEmpty) return const SizedBox.shrink();
 
-    final score = Validators.getPasswordStrengthScore(pwd);
-    Color color = Colors.red;
-    String label = 'Weak';
-    if (score == 2) {
-      color = Colors.orange;
-      label = 'Fair';
-    } else if (score == 3) {
-      color = Colors.blue;
-      label = 'Good';
-    } else if (score >= 4) {
-      color = Colors.green;
-      label = 'Strong';
-    }
+        final score = Validators.getPasswordStrengthScore(pwd);
+        Color color = Colors.red;
+        String label = 'Weak';
+        if (score == 2) {
+          color = Colors.orange;
+          label = 'Fair';
+        } else if (score == 3) {
+          color = Colors.blue;
+          label = 'Good';
+        } else if (score >= 4) {
+          color = Colors.green;
+          label = 'Strong';
+        }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: (score + 1) / 5.0,
-                color: color,
-                backgroundColor: Colors.grey.withValues(alpha: 0.2),
-                minHeight: 4,
+        return Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: (score + 1) / 5.0,
+                    color: color,
+                    backgroundColor: Colors.grey.withValues(alpha: 0.2),
+                    minHeight: 4,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -223,15 +233,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         }
         final now = DateTime.now();
         if (_lastBackPressTime == null ||
-            now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+            now.difference(_lastBackPressTime!) > AppMotion.snackMedium) {
           _lastBackPressTime = now;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Press back again to exit TalentLOQ'),
-              duration: Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
+          AppToast.show(context, 'Press back again to exit TalentLOQ', duration: AppMotion.snackMedium);
         } else {
           SystemNavigator.pop();
         }
@@ -419,36 +423,42 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         ),
                         const SizedBox(height: 20),
 
-                        // Form Container Card
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 24,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFF181724)
-                                : Colors.white,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(
-                              color: isDark
-                                  ? const Color(0xFF2A283B)
-                                  : const Color(0xFFEDF2F7),
-                              width: 1.2,
+                        // Form Container Card (shakes gently on auth error)
+                        AppShakeOnError(
+                          shakeTrigger: _errorShakeCount,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 24,
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: isDark ? 0.3 : 0.04,
-                                ),
-                                blurRadius: 24,
-                                offset: const Offset(0, 10),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF181724)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: isDark
+                                    ? const Color(0xFF2A283B)
+                                    : const Color(0xFFEDF2F7),
+                                width: 1.2,
                               ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: isDark ? 0.3 : 0.04,
+                                  ),
+                                  blurRadius: 24,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: AnimatedSize(
+                              duration: AppMotion.duration(context, AppMotion.fast),
+                              curve: AppMotion.enter,
+                              alignment: Alignment.topCenter,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
                               // Card Header Title
                               Text(
                                 _isSignUp
@@ -628,9 +638,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                               TextFormField(
                                 controller: _passwordController,
                                 obscureText: _obscurePassword,
-                                onChanged: _isSignUp
-                                    ? (_) => setState(() {})
-                                    : null,
                                 validator: _isSignUp
                                     ? Validators.validatePassword
                                     : (v) => Validators.validateRequired(
@@ -661,22 +668,23 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                               ),
                               if (_isSignUp) _buildPasswordStrengthIndicator(),
                               if (!_isSignUp) ...[
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 4),
                                 Align(
                                   alignment: Alignment.centerRight,
-                                  child: TextButton(
-                                    onPressed: _showForgotPasswordSheet,
-                                    style: TextButton.styleFrom(
-                                      padding: EdgeInsets.zero,
-                                      minimumSize: Size.zero,
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    child: Text(
-                                      'Forgot Password?',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
+                                  child: AppScaleOnTap(
+                                    child: TextButton(
+                                      onPressed: _showForgotPasswordSheet,
+                                      style: TextButton.styleFrom(
+                                        minimumSize: const Size(48, 44),
+                                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                                      ),
+                                      child: Text(
+                                        'Forgot Password?',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -684,45 +692,38 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                               ],
                               const SizedBox(height: 14),
 
-                              // Automatic Document Verification Notice
-                              if (_isSignUp) ...[
-                              ],
-
                               const SizedBox(height: 10),
 
-                              // Primary Action Submit Button with Modern Gradient & Glow
-                              Container(
-                                height: 50,
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFF6366F1),
-                                      Color(0xFF4F46E5),
-                                    ],
-                                    begin: Alignment.centerLeft,
-                                    end: Alignment.centerRight,
-                                  ),
-                                  borderRadius: BorderRadius.circular(14),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(
-                                        0xFF4F46E5,
-                                      ).withValues(alpha: 0.35),
-                                      blurRadius: 14,
-                                      offset: const Offset(0, 4),
+                              // Primary Action Submit Button with Press Scale + Loading Morph
+                              AppScaleOnTap(
+                                pressedScale: 0.96,
+                                enableHaptics: true,
+                                onTap: _isLoading ? null : _handleAuthSubmit,
+                                child: AnimatedOpacity(
+                                  opacity: _isLoading ? 0.78 : 1.0,
+                                  duration: AppMotion.duration(context, AppMotion.fast),
+                                  child: Container(
+                                    height: 50,
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          Color(0xFF6366F1),
+                                          Color(0xFF4F46E5),
+                                        ],
+                                        begin: Alignment.centerLeft,
+                                        end: Alignment.centerRight,
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(
+                                            0xFF4F46E5,
+                                          ).withValues(alpha: 0.35),
+                                          blurRadius: 14,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(14),
-                                    onTap: _isLoading
-                                        ? null
-                                        : () {
-                                            HapticFeedback.lightImpact();
-                                            _handleAuthSubmit();
-                                          },
                                     child: Center(
                                       child: AppLoadingSwitcher(
                                         isLoading: _isLoading,
@@ -749,6 +750,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             ],
                           ),
                         ),
+                      ),
+                    ),
                         const SizedBox(height: 18),
 
                         // Switch between Sign In / Register
@@ -768,25 +771,29 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              TextButton(
-                                onPressed: () {
-                                  setState(() {
-                                    _isSignUp = !_isSignUp;
-                                    _errorMessage = null;
-                                    _successMessage = null;
-                                  });
-                                },
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
+                              AppScaleOnTap(
+                                enableHaptics: true,
+                                child: TextButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      _isSignUp = !_isSignUp;
+                                      _errorMessage = null;
+                                      _successMessage = null;
+                                    });
+                                  },
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(48, 44),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                   ),
-                                ),
-                                child: Text(
-                                  _isSignUp ? 'Sign In' : 'Register Now',
-                                  style: const TextStyle(
-                                    color: Color(0xFF4F46E5),
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
+                                  child: Text(
+                                    _isSignUp ? 'Sign In' : 'Register Now',
+                                    style: const TextStyle(
+                                      color: Color(0xFF4F46E5),
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -827,12 +834,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     required bool isDark,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return AppScaleOnTap(
+      pressedScale: 0.96,
+      enableHaptics: true,
       onTap: onTap,
       child: AnimatedContainer(
         duration: AppMotion.duration(context, AppMotion.fast),
         curve: AppMotion.standard,
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(vertical: 11),
         decoration: BoxDecoration(
           color: isSelected
               ? (isDark ? const Color(0xFF2E2D3E) : Colors.white)
@@ -1056,16 +1066,22 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    return Padding(
+    return AnimatedPadding(
+      duration: AppMotion.duration(context, AppMotion.fast),
+      curve: AppMotion.enter,
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
         top: 20,
         bottom: bottomInset + 20,
       ),
-      child: Column(
+      child: AnimatedSize(
+        duration: AppMotion.duration(context, AppMotion.fast),
+        curve: AppMotion.enter,
+        alignment: Alignment.topCenter,
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1232,6 +1248,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
             ),
             const SizedBox(height: 8),
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
               onPressed: () => setState(() {
                 _step = 1;
                 _error = null;
@@ -1241,6 +1258,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
             ),
           ],
         ],
+        ),
       ),
     );
   }

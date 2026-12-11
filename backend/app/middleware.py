@@ -1,10 +1,14 @@
 import ipaddress
 import logging
+import time
+from typing import Union, List
 from fastapi import Request, HTTPException, status
 from starlette.middleware.base import BaseHTTPMiddleware
 from app.config import settings
 
 logger = logging.getLogger("talentloq.security_middleware")
+metrics_logger = logging.getLogger("talentloq.metrics")
+
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """
@@ -12,7 +16,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        
+
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self'; "
@@ -24,84 +28,27 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        
+
         return response
 
-import time
-
-def _describe_endpoint(method: str, path: str) -> str:
-    """Returns human-readable description of what action/feature is being executed."""
-    p = path.rstrip("/")
-    if p == "/auth/me":
-        return "Fetch Student Profile & Academic State"
-    if p == "/auth/login":
-        return "User Login & Verification"
-    if p == "/auth/register":
-        return "Student Account Registration"
-    if p == "/auth/verify-otp":
-        return "Two-Factor OTP Verification"
-    if p == "/auth/refresh":
-        return "Silent Token Refresh"
-    if p == "/auth/logout":
-        return "User Session Logout"
-    if p == "/auth/resume":
-        return "Resume Deletion / Clear" if method == "DELETE" else "Resume Access"
-    if p == "/documents/upload":
-        return "Document Upload -> RapidOCR & Mark/Skill Parsing"
-    if p == "/documents/profile/verification-state":
-        return "Check Document Verification State"
-    if p == "/documents" and method == "GET":
-        return "List User Uploaded Documents in GridFS"
-    if p.startswith("/documents/") and method == "DELETE":
-        return "Delete Document & Purge Extracted Data"
-    if "/ai-match" in p:
-        return "Student Drive AI Match & Prep Checklist"
-    if "/ai-insight" in p:
-        return "Recruiter 30s Candidate Screening Insight"
-    if "/apply" in p:
-        return "Submit Drive Application"
-    if "my-applications" in p or p.endswith("/applications"):
-        return "Fetch Student Application History"
-    if p.startswith("/drives/student") or p == "/drives":
-        return "Browse Placement Drives & Eligibility Gate"
-    if p.startswith("/recruiter/candidates"):
-        return "Review Candidates & AI Match Scores"
-    if p.startswith("/recruiter/drives"):
-        return "Manage Recruiter Placement Drives"
-    if p.startswith("/chat"):
-        return "Chat & In-App Messaging"
-    if p.startswith("/interviews"):
-        return "Interview Scheduling & Outcomes"
-    if p.startswith("/announcements"):
-        return "Campus Placement Announcements"
-    if p in ["", "/health"]:
-        return "Health Check"
-    return "API Request"
 
 class ApiMetricsLoggingMiddleware(BaseHTTPMiddleware):
     """
-    Logs API method, path, response status code, latency, and feature description in terminal.
+    Logs API method, path, response status code, and latency via standard logger.
     """
     async def dispatch(self, request: Request, call_next):
         start_time = time.perf_counter()
         response = await call_next(request)
         duration_ms = (time.perf_counter() - start_time) * 1000
-
-        status = response.status_code
-        color = "\033[92m" if status < 400 else "\033[93m" if status < 500 else "\033[91m"
-        cyan = "\033[96m"
-        reset = "\033[0m"
-
-        desc = _describe_endpoint(request.method, request.url.path)
-
-        # Log to terminal with human-readable feature description
-        print(
-            f"[API CALL] {request.method:<6} {request.url.path:<38} -> {color}{status}{reset} ({duration_ms:>6.1f}ms) | {cyan}{desc}{reset}",
-            flush=True
+        metrics_logger.info(
+            "%s %s -> %s (%.1fms)",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
         )
         return response
 
-from typing import Union, List
 
 def check_ip_in_cidrs(client_ip: str, allowed_cidrs: Union[str, List[str]]) -> bool:
     """
@@ -110,7 +57,7 @@ def check_ip_in_cidrs(client_ip: str, allowed_cidrs: Union[str, List[str]]) -> b
     """
     if not allowed_cidrs:
         return True
-    
+
     try:
         ip_obj = ipaddress.ip_address(client_ip)
     except ValueError:
@@ -129,6 +76,7 @@ def check_ip_in_cidrs(client_ip: str, allowed_cidrs: Union[str, List[str]]) -> b
             if client_ip == cidr_str:
                 return True
     return False
+
 
 def verify_recruiter_ip_restriction(client_ip: str) -> None:
     """

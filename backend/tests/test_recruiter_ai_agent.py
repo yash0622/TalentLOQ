@@ -1155,3 +1155,120 @@ def test_compare_candidate_with_other_matching_candidates():
     assert okf["intent"] == "compare_candidates"
     assert okf["target_names"] == ["jaitra pathak"]
     assert okf["target_name"] == "jaitra pathak"
+
+
+@pytest.mark.asyncio
+async def test_canonical_resume_vector_lookup_without_reembedding():
+    """Verify retrieve_rag_context reads canonical resume_vector when embedding_vector is absent."""
+    vec = [0.05] * 384
+    mock_students = [
+        {
+            "_id": "s-rv-1",
+            "student_id": "std-rv-1",
+            "full_name": "Canonical Vector Candidate",
+            "cgpa": 8.6,
+            "branch": "Computer Science",
+            "skills": ["Python", "FastAPI"],
+            "resume_vector": vec,
+        }
+    ]
+    mock_cursor = MagicMock()
+    mock_cursor.limit.return_value = mock_cursor
+    mock_cursor.to_list = AsyncMock(return_value=mock_students)
+    mock_col = MagicMock()
+    mock_col.find.return_value = mock_cursor
+
+    mock_embed = AsyncMock(return_value=vec)
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=mock_col), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", mock_embed):
+        candidates = await RecruiterHybridAgent.retrieve_rag_context({
+            "target_name": None,
+            "min_cgpa": None,
+            "target_skills": ["python"],
+            "target_role": None,
+            "intent": "search_candidates",
+            "raw_query": "Python FastAPI engineer",
+        })
+        assert len(candidates) == 1
+        assert candidates[0]["cos_sim"] > 0.99
+        assert mock_embed.call_count == 1  # Only query embedded, candidate reused resume_vector
+        called_proj = mock_col.find.call_args[0][1]
+        assert called_proj.get("resume_vector") == 1
+
+
+@pytest.mark.asyncio
+async def test_pre_rrf_fetch_widened_past_30_distractors():
+    """Verify widening initial pool avoids dropping lower-CGPA exact-match candidates behind >30 distractors."""
+    distractors = [
+        {
+            "_id": f"d-{i}",
+            "student_id": f"std-d-{i}",
+            "full_name": f"Distractor {i}",
+            "cgpa": round(9.5 - i * 0.01, 2),
+            "skills": ["Python"],
+            "active_backlogs": 0,
+        }
+        for i in range(35)
+    ]
+    exact_match = {
+        "_id": "target-1",
+        "student_id": "std-target",
+        "full_name": "Rohan Exact",
+        "cgpa": 7.4,
+        "skills": ["Python", "PyTorch", "Machine Learning", "RAG"],
+        "active_backlogs": 0,
+    }
+    all_docs = distractors + [exact_match]
+    mock_cursor = MagicMock()
+    mock_cursor.sort.return_value = mock_cursor
+    mock_cursor.limit = lambda n: mock_cursor
+    mock_cursor.to_list = AsyncMock(return_value=all_docs[:100])
+    mock_col = MagicMock()
+    mock_col.find.return_value = mock_cursor
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=mock_col):
+        candidates = await RecruiterHybridAgent.retrieve_rag_context({
+            "target_name": None,
+            "min_cgpa": None,
+            "target_skills": ["python", "pytorch", "machine learning", "rag"],
+            "explicit_skills": ["python", "pytorch", "machine learning", "rag"],
+            "target_role": None,
+            "intent": "search_candidates",
+            "raw_query": "Python PyTorch Machine Learning RAG",
+        })
+        assert candidates[0]["student_id"] == "std-target"
+
+
+def test_chunk_for_embedding_covers_long_resumes():
+    """Verify long resume text past char 2000 produces multiple overlapping chunks."""
+    from app.services.hybrid_matcher import _chunk_for_embedding
+
+    long_txt = ("A" * 1600) + ("B" * 1600)
+    chunks = _chunk_for_embedding(long_txt)
+    assert len(chunks) >= 2
+    assert any("B" in c for c in chunks)
+
+
+@pytest.mark.asyncio
+async def test_drive_fallback_has_no_hardcoded_companies():
+    """Verify drive overview never fabricates Google or Microsoft when DB holds different drives."""
+    mock_drives_cursor = MagicMock()
+    mock_drives_cursor.to_list = AsyncMock(return_value=[
+        {"drive_id": "d1", "company_name": "Acme Cloud", "drive_title": "Backend", "applicant_count": 4, "offers_made": 2, "ctc_max": 1200000}
+    ])
+    mock_drives_col = MagicMock()
+    mock_drives_col.find.return_value = mock_drives_cursor
+    mock_drives_col.count_documents = AsyncMock(return_value=1)
+
+    mock_apps_col = MagicMock()
+    mock_apps_col.count_documents = AsyncMock(return_value=4)
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_drives_col", return_value=mock_drives_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_applications_col", return_value=mock_apps_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=MagicMock(find=MagicMock(return_value=MagicMock(sort=MagicMock(return_value=MagicMock(limit=MagicMock(return_value=MagicMock(to_list=AsyncMock(return_value=[]))))))), insert_one=AsyncMock())), \
+         patch.object(RecruiterHybridAgent, "call_llm", AsyncMock(return_value=None)):
+        res = await RecruiterHybridAgent.process_recruiter_message("rec-1", "Give me a drive summary", "conv_rec-1_recruiter_ai_bot")
+        txt = res["text"]
+        assert "Acme Cloud" in txt
+        assert "Google" not in txt
+        assert "Microsoft" not in txt

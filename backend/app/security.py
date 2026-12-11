@@ -5,6 +5,7 @@ import hashlib
 import logging
 import bcrypt
 from datetime import datetime
+from typing import Optional
 from app.config import settings
 
 logger = logging.getLogger("talentloq.security")
@@ -129,10 +130,47 @@ def verify_captcha(captcha_token: str) -> bool:
         logger.error(f"[SECURITY] CAPTCHA verification error: {e}")
         return False
 
+def _dispatch_smtp_email(to_email: str, subject: str, text_content: str, html_content: Optional[str] = None) -> None:
+    """Shared async/threadpool SMTP dispatcher used by OTP and security alert emails."""
+    if not (settings.SMTP_USER and settings.SMTP_PASSWORD):
+        return
+    try:
+        import asyncio
+        import smtplib
+        from email.mime.text import MIMEText
+        from email.mime.multipart import MIMEMultipart
+
+        message = MIMEMultipart("alternative")
+        message["Subject"] = subject
+        message["From"] = settings.SMTP_FROM_EMAIL
+        message["To"] = to_email
+        message.attach(MIMEText(text_content, "plain"))
+        if html_content:
+            message.attach(MIMEText(html_content, "html"))
+
+        def _send():
+            try:
+                with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+                    if settings.SMTP_TLS:
+                        server.starttls()
+                    server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                    server.sendmail(settings.SMTP_FROM_EMAIL, [to_email], message.as_string())
+                logger.info(f"Sent email '{subject}' to {to_email} via SMTP")
+            except Exception as ex:
+                logger.error(f"Failed to send email via SMTP in thread: {ex}")
+
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, _send)
+        except RuntimeError:
+            _send()
+    except Exception as e:
+        logger.error(f"Failed to schedule email via SMTP: {e}")
+
 def send_recruiter_login_alert(ip: str, device: str, timestamp: datetime) -> None:
     """
     Real-time alerting utility triggered on EVERY successful recruiter login.
-    Emails designated admin address and logs security alert.
+    Logs security alert and emails ADMIN_ALERT_EMAIL when SMTP is configured.
     """
     alert_msg = (
         f"[SECURITY ALERT] Recruiter Login Detected!\n"
@@ -143,10 +181,11 @@ def send_recruiter_login_alert(ip: str, device: str, timestamp: datetime) -> Non
         f"Admin Alert Target: {settings.ADMIN_ALERT_EMAIL}"
     )
     logger.warning(alert_msg)
-    # Simulates dispatching high-priority security alert email to ADMIN_ALERT_EMAIL
-    print("=" * 70)
-    print(alert_msg)
-    print("=" * 70)
+    _dispatch_smtp_email(
+        to_email=settings.ADMIN_ALERT_EMAIL,
+        subject="TalentLOQ Security Alert: Recruiter Login Detected",
+        text_content=alert_msg,
+    )
 
 def send_otp_email(email: str, otp: str) -> None:
     """
@@ -160,51 +199,23 @@ def send_otp_email(email: str, otp: str) -> None:
         print(f"  {msg}", flush=True)
         print("=" * 60 + "\n", flush=True)
 
-    if settings.SMTP_USER and settings.SMTP_PASSWORD:
-        try:
-            import smtplib
-            from email.mime.text import MIMEText
-            from email.mime.multipart import MIMEMultipart
-
-            message = MIMEMultipart("alternative")
-            message["Subject"] = f"Talentloq Verification Code: {otp}"
-            message["From"] = settings.SMTP_FROM_EMAIL
-            message["To"] = email
-
-            text_content = f"Your Talentloq OTP code is: {otp}\nExpires in {settings.TEMP_TOKEN_EXPIRE_MINUTES} minutes."
-            html_content = f"""
-            <html>
-              <body style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-                <h2 style="color: #4F46E5;">Talentloq Authentication</h2>
-                <p>Your one-time verification code is:</p>
-                <div style="background: #F3F4F6; padding: 15px; border-radius: 8px; font-size: 28px; font-weight: bold; letter-spacing: 4px; display: inline-block; color: #1F2937;">
-                  {otp}
-                </div>
-                <p style="margin-top: 15px; color: #6B7280; font-size: 14px;">This code will expire in {settings.TEMP_TOKEN_EXPIRE_MINUTES} minutes.</p>
-              </body>
-            </html>
-            """
-
-            message.attach(MIMEText(text_content, "plain"))
-            message.attach(MIMEText(html_content, "html"))
-
-            def _dispatch_smtp():
-                try:
-                    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-                        if settings.SMTP_TLS:
-                            server.starttls()
-                        server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-                        server.sendmail(settings.SMTP_FROM_EMAIL, [email], message.as_string())
-                    logger.info(f"Successfully sent OTP email to {email} via SMTP")
-                except Exception as ex:
-                    logger.error(f"Failed to send OTP email via SMTP in thread: {ex}")
-
-            import asyncio
-            try:
-                loop = asyncio.get_running_loop()
-                loop.run_in_executor(None, _dispatch_smtp)
-            except RuntimeError:
-                _dispatch_smtp()
-        except Exception as e:
-            logger.error(f"Failed to schedule OTP email via SMTP: {e}")
+    text_content = f"Your Talentloq OTP code is: {otp}\nExpires in {settings.TEMP_TOKEN_EXPIRE_MINUTES} minutes."
+    html_content = f"""
+    <html>
+      <body style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
+        <h2 style="color: #4F46E5;">Talentloq Authentication</h2>
+        <p>Your one-time verification code is:</p>
+        <div style="background: #F3F4F6; padding: 15px; border-radius: 8px; font-size: 28px; font-weight: bold; letter-spacing: 4px; display: inline-block; color: #1F2937;">
+          {otp}
+        </div>
+        <p style="margin-top: 15px; color: #6B7280; font-size: 14px;">This code will expire in {settings.TEMP_TOKEN_EXPIRE_MINUTES} minutes.</p>
+      </body>
+    </html>
+    """
+    _dispatch_smtp_email(
+        to_email=email,
+        subject=f"Talentloq Verification Code: {otp}",
+        text_content=text_content,
+        html_content=html_content,
+    )
 

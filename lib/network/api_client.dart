@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show HttpClient;
+import 'dart:io' show HttpClient, Platform, Socket;
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -12,6 +12,7 @@ class ApiClient {
   final TokenStorageService _tokenStorage = TokenStorageService();
   void Function()? onForceLogout;
   Completer<bool>? _refreshCompleter;
+  Future<void>? _debugHostWarmFuture;
 
   ApiClient._internal() {
     dio = Dio(
@@ -25,6 +26,14 @@ class ApiClient {
         },
       ),
     );
+
+    if (kDebugMode &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        const String.fromEnvironment('API_URL').isEmpty &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      _debugHostWarmFuture = _warmAndroidDebugHost();
+    }
 
     // Apply TLS Certificate Pinning on native mobile/desktop platforms (bypass on Web)
     if (!kIsWeb) {
@@ -43,6 +52,12 @@ class ApiClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          if (_debugHostWarmFuture != null) {
+            await _debugHostWarmFuture;
+            _debugHostWarmFuture = null;
+            options.baseUrl = dio.options.baseUrl;
+          }
+
           // Attach persistent Device ID header
           final deviceId = await _tokenStorage.getOrCreateDeviceId();
           options.headers['X-Device-ID'] = deviceId;
@@ -80,11 +95,80 @@ class ApiClient {
                 onForceLogout?.call();
               }
             }
+          } else if (error.response == null &&
+              kDebugMode &&
+              !kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.android &&
+              const String.fromEnvironment('API_URL').isEmpty &&
+              !Platform.environment.containsKey('FLUTTER_TEST') &&
+              error.requestOptions.extra['_retriedDebugHost'] != true) {
+            final fallbackUrl = await _findReachableAndroidDebugUrl(
+              exclude: dio.options.baseUrl,
+            );
+            if (fallbackUrl != null) {
+              dio.options.baseUrl = fallbackUrl;
+              final opts = error.requestOptions.copyWith(
+                baseUrl: fallbackUrl,
+                extra: {
+                  ...error.requestOptions.extra,
+                  '_retriedDebugHost': true,
+                },
+              );
+              try {
+                final retryResponse = await dio.fetch(opts);
+                return handler.resolve(retryResponse);
+              } catch (retryErr) {
+                if (retryErr is DioException) {
+                  return handler.next(retryErr);
+                }
+              }
+            }
           }
           return handler.next(error);
         },
       ),
     );
+  }
+
+  Future<void> _warmAndroidDebugHost() async {
+    final reachable = await _findReachableAndroidDebugUrl(exclude: '');
+    if (reachable != null) {
+      dio.options.baseUrl = reachable;
+    }
+  }
+
+  static const String _devLanUrl = String.fromEnvironment('DEV_LAN_URL');
+
+  Future<String?> _findReachableAndroidDebugUrl({required String exclude}) async {
+    final candidates = <String>[
+      if (_devLanUrl.trim().isNotEmpty) _devLanUrl.trim(),
+      'http://127.0.0.1:8000',
+      'http://10.0.2.2:8000',
+    ].where((candidate) => candidate != exclude).toList();
+
+    if (candidates.isEmpty) return null;
+
+    final results = await Future.wait(
+      candidates.map((candidate) async {
+        final uri = Uri.parse(candidate);
+        try {
+          final socket = await Socket.connect(
+            uri.host,
+            uri.port,
+            timeout: const Duration(milliseconds: 450),
+          );
+          socket.destroy();
+          return candidate;
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+
+    for (final reachable in results) {
+      if (reachable != null) return reachable;
+    }
+    return null;
   }
 
   String _getBaseUrl() {
@@ -93,13 +177,12 @@ class ApiClient {
       return envUrl;
     }
 
-    // In local debug mode, provide seamless local development loopback
+    // In local debug mode, default to loopback (override with --dart-define=API_URL=... for physical devices)
     if (kDebugMode) {
-      if (kIsWeb) {
-        return 'http://127.0.0.1:8000';
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        return 'http://10.0.2.2:8000';
       }
-      // Active ngrok tunnel allows physical device to connect seamlessly
-      return 'https://unrecorded-unpretended-loretta.ngrok-free.dev';
+      return 'http://127.0.0.1:8000';
     }
 
     if (kIsWeb) {

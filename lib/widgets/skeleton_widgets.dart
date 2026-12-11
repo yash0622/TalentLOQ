@@ -27,7 +27,7 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (AppMotion.reduceMotion(context)) {
+    if (!AppMotion.allowHeavyEffects(context)) {
       _controller.stop();
       _controller.value = 0.5;
     } else if (!_controller.isAnimating) {
@@ -43,7 +43,7 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    if (AppMotion.reduceMotion(context)) {
+    if (!AppMotion.allowHeavyEffects(context)) {
       return widget.child;
     }
 

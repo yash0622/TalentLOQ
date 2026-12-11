@@ -2,11 +2,11 @@
 Hybrid Resume-to-Job Match Scoring Engine.
 Combines:
 1. Dense Semantic Vector Embeddings: FastEmbed (ONNX) with BAAI/bge-small-en-v1.5
-2. Sparse Keyword Overlap: Okapi BM25 (rank_bm25)
-3. Deterministic Skill Overlap via Aho-Corasick
+2. Sparse Keyword & Skill Overlap: Normalized token intersection + taxonomy ratio
+3. Deterministic Skill Overlap via Aho-Corasick / Canonical Normalization
 4. Two-Stage Contextual Re-Ranking & Fit Tiering
 
-Formula: Match Score = (0.7 * Cosine_Similarity) + (0.3 * BM25_Normalized) + Stage_2_ReRanking
+Formula: Match Score = (0.65 * Cosine_Similarity) + (0.35 * Lexical_Score) + Stage_2_ReRanking
 Sub-5ms execution when pre-computed vectors are provided.
 """
 from typing import Dict, List, Optional, Any
@@ -28,9 +28,22 @@ def get_embed_model():
     return _EMBED_MODEL if _EMBED_MODEL is not False else None
 
 
+def _chunk_for_embedding(text: str, chunk_size: int = 1500, overlap: int = 200, max_chunks: int = 4) -> List[str]:
+    """Splits long resumes/JDs into overlapping chunks so experience past char 2000 is embedded."""
+    if len(text) <= chunk_size:
+        return [text]
+    chunks: List[str] = []
+    step = max(1, chunk_size - overlap)
+    for start in range(0, len(text), step):
+        chunks.append(text[start : start + chunk_size])
+        if len(chunks) >= max_chunks or start + chunk_size >= len(text):
+            break
+    return chunks
+
+
 def get_text_embedding(text: Optional[str]) -> Optional[List[float]]:
     """
-    Computes a 384-dimensional dense vector for a given text snippet.
+    Computes a 384-dimensional dense vector for a given text snippet (mean-pooled across chunks if long).
     Returns None if text is empty or FastEmbed model cannot be loaded.
     """
     clean_text = (text or "").strip()
@@ -40,8 +53,15 @@ def get_text_embedding(text: Optional[str]) -> Optional[List[float]]:
     if model is None:
         return None
     try:
-        embeddings = list(model.embed([clean_text[:2000]]))
-        return [float(x) for x in embeddings[0]]
+        chunks = _chunk_for_embedding(clean_text)
+        embeddings = list(model.embed(chunks))
+        if len(embeddings) == 1:
+            return [float(x) for x in embeddings[0]]
+        vec = np.mean(np.array(embeddings, dtype=np.float32), axis=0)
+        norm = float(np.linalg.norm(vec))
+        if norm > 1e-8:
+            vec = vec / norm
+        return [float(x) for x in vec]
     except Exception as e:
         print(f"[HybridMatcher] Embedding error: {e}")
         return None

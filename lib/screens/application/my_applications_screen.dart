@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../services/drive_service.dart';
@@ -95,28 +96,30 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
               {'round_number': 3, 'round_name': 'HR Round'},
             ];
 
-            return Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () {
-                  if (driveId.isNotEmpty) {
-                    AppRoute.push(
-                      context,
-                      CompanyDetailScreen(
-                        listingId: driveId,
-                        initialData: drive,
-                      ),
-                    );
-                  }
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
+            return RepaintBoundary(
+              child: AppScaleOnTap(
+                enableHaptics: true,
+                pressedScale: 0.98,
+                onTap: driveId.isNotEmpty
+                    ? () {
+                        AppRoute.push(
+                          context,
+                          CompanyDetailScreen(
+                            listingId: driveId,
+                            initialData: drive,
+                          ),
+                        );
+                      }
+                    : null,
+                child: Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
                   child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -258,7 +261,8 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                 ),
               ),
             ),
-          );
+            ),
+            );
         },
       ),
     );

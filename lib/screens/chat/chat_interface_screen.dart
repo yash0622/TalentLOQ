@@ -12,6 +12,7 @@ import '../../widgets/skeleton_widgets.dart';
 import '../../services/chat_service.dart';
 import '../../services/token_storage_service.dart';
 import '../../utils/chat_date_util.dart';
+import '../../widgets/chat/assistant_message.dart';
 import 'chat_screen.dart';
 
 class ChatInterfaceScreen extends StatefulWidget {
@@ -164,7 +165,7 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
   }
 
   Future<void> _deleteSession(String sessionId) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -530,7 +531,7 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
   }
 
   Future<void> _showClearAiChatDialog() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -647,6 +648,16 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
                   cleanLast.isNotEmpty ? cleanLast : msg.text;
               widget.conversation.time = msg.time;
             });
+          },
+          onMessageFeedback: (msg, fb) {
+            final rating = fb == MessageFeedback.thumbsUp
+                ? 'up'
+                : (fb == MessageFeedback.thumbsDown ? 'down' : 'none');
+            _chatService.submitFeedback(
+              messageId: msg.id,
+              conversationId: widget.conversation.id,
+              rating: rating,
+            );
           },
           onSendMessage: _sendAiBotMessage,
         ),

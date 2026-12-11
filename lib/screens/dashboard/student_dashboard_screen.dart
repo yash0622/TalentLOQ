@@ -111,8 +111,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final mediaQuery = MediaQuery.of(context);
-    final screenWidth = mediaQuery.size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isSmallScreen = screenWidth < 380;
     final contentPadding = isSmallScreen ? 12.0 : 16.0;
 
@@ -121,39 +120,57 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Key Metrics Grid (Interactive)
-          Row(
-            children: [
-              _buildStatCard(
-                context: context,
-                title: 'Applications',
-                value: '$_appliedCount',
-                subtitle: '$_inReviewCount In Review',
-                icon: Icons.assignment_outlined,
-                color: AppColors.lightPrimary,
-                onTap: widget.onViewApplications ?? widget.onViewAllJobs,
-              ),
-              SizedBox(width: isSmallScreen ? 6 : 8),
-              _buildStatCard(
-                context: context,
-                title: 'Interviews',
-                value: '$_interviewsCount',
-                subtitle: _interviewsCount > 0 ? 'Scheduled' : 'None',
-                icon: Icons.calendar_today_rounded,
-                color: AppColors.success,
-                onTap: () => _showUpcomingInterviewDetailsSheet(context),
-              ),
-              SizedBox(width: isSmallScreen ? 6 : 8),
-              _buildStatCard(
-                context: context,
-                title: 'Active Drives',
-                value: _recommendedDrives.isNotEmpty ? '${_recommendedDrives.length}' : '0',
-                subtitle: _recommendedDrives.isNotEmpty ? 'Open For You' : 'None Active',
-                icon: Icons.bolt_rounded,
-                color: AppColors.warning,
-                onTap: widget.onViewAllJobs,
-              ),
-            ],
+          // Key Metrics Grid (Interactive, skeletons avoid 0/None flash while loading)
+          AppAnimatedSwitcher(
+            duration: AppMotion.quick,
+            child: _isLoadingJobs
+                ? Row(
+                    key: const ValueKey('stats-loading'),
+                    children: [
+                      const Expanded(child: StatCardSkeleton()),
+                      SizedBox(width: isSmallScreen ? 6 : 8),
+                      const Expanded(child: StatCardSkeleton()),
+                      SizedBox(width: isSmallScreen ? 6 : 8),
+                      const Expanded(child: StatCardSkeleton()),
+                    ],
+                  )
+                : Row(
+                    key: const ValueKey('stats-loaded'),
+                    children: [
+                      _buildStatCard(
+                        context: context,
+                        isSmallScreen: isSmallScreen,
+                        title: 'Applications',
+                        value: '$_appliedCount',
+                        subtitle: '$_inReviewCount In Review',
+                        icon: Icons.assignment_outlined,
+                        color: AppColors.lightPrimary,
+                        onTap: widget.onViewApplications ?? widget.onViewAllJobs,
+                      ),
+                      SizedBox(width: isSmallScreen ? 6 : 8),
+                      _buildStatCard(
+                        context: context,
+                        isSmallScreen: isSmallScreen,
+                        title: 'Interviews',
+                        value: '$_interviewsCount',
+                        subtitle: _interviewsCount > 0 ? 'Scheduled' : 'None',
+                        icon: Icons.calendar_today_rounded,
+                        color: AppColors.success,
+                        onTap: () => _showUpcomingInterviewDetailsSheet(context),
+                      ),
+                      SizedBox(width: isSmallScreen ? 6 : 8),
+                      _buildStatCard(
+                        context: context,
+                        isSmallScreen: isSmallScreen,
+                        title: 'Active Drives',
+                        value: _recommendedDrives.isNotEmpty ? '${_recommendedDrives.length}' : '0',
+                        subtitle: _recommendedDrives.isNotEmpty ? 'Open For You' : 'None Active',
+                        icon: Icons.bolt_rounded,
+                        color: AppColors.warning,
+                        onTap: widget.onViewAllJobs,
+                      ),
+                    ],
+                  ),
           ),
           const SizedBox(height: 24),
 
@@ -264,10 +281,14 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: widget.onViewMessages,
-                            icon: const Icon(Icons.video_call_rounded, size: 18),
-                            label: const Text('Join Video Call'),
+                          child: AppScaleOnTap(
+                            enableHaptics: true,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(minimumSize: const Size(0, 46)),
+                              onPressed: widget.onViewMessages,
+                              icon: const Icon(Icons.video_call_rounded, size: 18),
+                              label: const Text('Join Video Call'),
+                            ),
                           ),
                         ),
                       ],
@@ -329,31 +350,38 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              TextButton(
-                onPressed: widget.onViewAllJobs,
-                child: Text(
-                  'View Marketplace →',
-                  style: TextStyle(fontSize: isSmallScreen ? 11 : 13),
+              AppScaleOnTap(
+                child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+                  onPressed: widget.onViewAllJobs,
+                  child: Text(
+                    'View Marketplace →',
+                    style: TextStyle(fontSize: isSmallScreen ? 11 : 13),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
 
-          // Jobs List / Empty State
-          _isLoadingJobs
-              ? Column(
-                  children: List.generate(
-                    3,
-                    (_) => const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: DriveCardSkeleton(),
+          // Jobs List / Empty State (cross-fades cleanly without layout pop)
+          AppAnimatedSwitcher(
+            duration: AppMotion.actionFade,
+            child: _isLoadingJobs
+                ? Column(
+                    key: const ValueKey('drives-loading'),
+                    children: List.generate(
+                      3,
+                      (_) => const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: DriveCardSkeleton(),
+                      ),
                     ),
-                  ),
-                )
-              : _recommendedDrives.isNotEmpty
-                  ? Column(
-                      children: [
+                  )
+                : _recommendedDrives.isNotEmpty
+                    ? Column(
+                        key: const ValueKey('drives-loaded'),
+                        children: [
                         for (int index = 0; index < _recommendedDrives.length; index++) ...[
                           if (index > 0) const SizedBox(height: 12),
                           Builder(
@@ -367,7 +395,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                               final company = drive['company_name'] ?? drive['company'] ?? 'Company';
                               final jobType = (drive['mode'] ?? 'Full-Time').toString().replaceAll('_', ' ');
 
-                              return AppScaleOnTap(
+                              return RepaintBoundary(
+                                child: AppStaggeredItem(
+                                  index: index,
+                                  child: AppScaleOnTap(
                                 key: ValueKey(drive['drive_id'] ?? drive['listing_id'] ?? index),
                                 enableHaptics: true,
                                 pressedScale: 0.98,
@@ -485,6 +516,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                                     ),
                                   ),
                                 ),
+                              ),
+                              ),
                               );
                             },
                           ),
@@ -492,6 +525,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       ],
                     )
                   : Card(
+                      key: const ValueKey('drives-empty'),
                       color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
@@ -519,6 +553,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                         ),
                       ),
                     ),
+          ),
           const SizedBox(height: 110),
         ],
       ),
@@ -666,6 +701,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
   Widget _buildStatCard({
     required BuildContext context,
+    required bool isSmallScreen,
     required String title,
     required String value,
     required String subtitle,
@@ -675,56 +711,54 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    
-    // Dynamic sizing via MediaQuery
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isSmallScreen = screenWidth < 380;
 
     return Expanded(
-      child: Card(
-        color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      child: RepaintBoundary(
+        child: AppScaleOnTap(
+          enableHaptics: true,
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: isSmallScreen ? 6 : 10,
-              vertical: isSmallScreen ? 8 : 12,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, color: color, size: isSmallScreen ? 16 : 20),
-                SizedBox(height: isSmallScreen ? 4 : 8),
-                Text(
-                  value,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: isSmallScreen ? 16 : 20,
+          child: Card(
+            color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isSmallScreen ? 6 : 10,
+                vertical: isSmallScreen ? 8 : 12,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, color: color, size: isSmallScreen ? 16 : 20),
+                  SizedBox(height: isSmallScreen ? 4 : 8),
+                  Text(
+                    value,
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      fontSize: isSmallScreen ? 16 : 20,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontSize: isSmallScreen ? 10 : 11,
+                  const SizedBox(height: 2),
+                  Text(
+                    title,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontSize: isSmallScreen ? 10 : 11,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: isSmallScreen ? 9 : 10,
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: isSmallScreen ? 9 : 10,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

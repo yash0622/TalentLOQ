@@ -58,3 +58,13 @@ def test_eligibility_placement_policy_flag_fails():
         },
     }
     assert compute_eligibility(student, drive) is False
+
+def test_eligibility_missing_course_fails_restricted_drive():
+    drive = {
+        "eligible_courses": ["BTECH_MECH"],
+        "min_cgpa": 6.0,
+    }
+    student = {
+        "CGPA": 9.0,
+    }
+    assert compute_eligibility(student, drive) is False

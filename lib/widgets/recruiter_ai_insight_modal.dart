@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../core/navigation/app_route.dart';
 import '../services/recruiter_service.dart';
+import '../core/motion/app_motion.dart';
 import '../theme/app_colors.dart';
+import 'skeleton_widgets.dart';
 import 'app_avatar.dart';
 
 class RecruiterAIInsightModal extends StatefulWidget {
@@ -201,37 +203,49 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
 
               // Content Body
               Expanded(
-                child: _isLoading
-                    ? const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(strokeWidth: 2.5),
-                            SizedBox(height: 14),
-                            Text('Analyzing candidate...', style: TextStyle(fontSize: 13, color: AppColors.lightTextSecondary)),
+                child: AppAnimatedSwitcher(
+                  duration: AppMotion.quick,
+                  child: _isLoading
+                      ? ListView(
+                          key: const ValueKey('loading'),
+                          padding: const EdgeInsets.all(16),
+                          children: const [
+                            DriveCardSkeleton(),
+                            SizedBox(height: 12),
+                            DriveCardSkeleton(),
                           ],
-                        ),
-                      )
-                    : (_errorMessage != null || _insightData == null)
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.info_outline_rounded, size: 40, color: AppColors.warning),
-                                  const SizedBox(height: 12),
-                                  Text(_errorMessage ?? 'Insight unavailable.', style: const TextStyle(fontSize: 14)),
-                                  const SizedBox(height: 12),
-                                  ElevatedButton(
-                                    onPressed: () => _fetchInsight(bypassCache: true),
-                                    child: const Text('Try Again'),
+                        )
+                      : (_errorMessage != null || _insightData == null)
+                          ? KeyedSubtree(
+                              key: const ValueKey('error'),
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.info_outline_rounded, size: 40, color: AppColors.warning),
+                                      const SizedBox(height: 12),
+                                      Text(_errorMessage ?? 'Insight unavailable.', style: const TextStyle(fontSize: 14)),
+                                      const SizedBox(height: 12),
+                                      AppScaleOnTap(
+                                        enableHaptics: true,
+                                        child: ElevatedButton(
+                                          style: ElevatedButton.styleFrom(minimumSize: const Size(120, 44)),
+                                          onPressed: () => _fetchInsight(bypassCache: true),
+                                          child: const Text('Try Again'),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
+                            )
+                          : KeyedSubtree(
+                              key: const ValueKey('content'),
+                              child: _buildInsightContent(context, scrollController, isDark),
                             ),
-                          )
-                        : _buildInsightContent(context, scrollController, isDark),
+                ),
               ),
 
               // Bottom Action Bar

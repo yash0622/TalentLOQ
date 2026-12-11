@@ -1,0 +1,12 @@
+{
+  "extraPaths": [
+    "backend"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    ".dart_tool",
+    "build",
+    ".git",
+    "node_modules"
+  ]
+}

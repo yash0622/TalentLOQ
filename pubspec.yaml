@@ -40,10 +40,8 @@ dependencies:
   file_picker: ^12.1.2
   open_filex: ^4.5.0
   url_launcher: ^6.2.5
-  flutter_native_splash: ^2.4.0
-  font_awesome_flutter: ^11.0.0
-  firebase_core: ^4.15.0
-  firebase_messaging: ^16.7.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
   flutter_local_notifications: ^22.3.1
   cached_network_image: ^3.4.1
   flutter_markdown_plus: ^1.1.0
@@ -60,7 +58,11 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/logo/
+    - assets/logo/talentloq_agent_icon.png
+    - assets/logo/talentloq_icon_only.png
+    - assets/logo/talentloq_icon_light.png
+    - assets/logo/talentloq_icon_dark.png
+    - assets/logo/talentloq_wordmark_full.png
 
   fonts:
     - family: Newsreader

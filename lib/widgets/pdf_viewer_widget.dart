@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../core/motion/app_motion.dart';
 import '../network/api_client.dart';
 import '../theme/app_colors.dart';
 
@@ -175,21 +176,25 @@ class _DeferredPdfViewerCardState extends State<DeferredPdfViewerCard> {
                 ),
               ),
               const SizedBox(width: 12),
-              _isOpening
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    )
-                  : ElevatedButton.icon(
-                      onPressed: _handlePdfTap,
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      icon: const Icon(Icons.remove_red_eye_rounded, size: 16),
-                      label: const Text('View PDF', style: TextStyle(fontSize: 12)),
-                    ),
+              AppScaleOnTap(
+                enableHaptics: true,
+                onTap: _isOpening ? null : _handlePdfTap,
+                child: ElevatedButton.icon(
+                  onPressed: _isOpening ? null : _handlePdfTap,
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(98, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: _isOpening
+                      ? const SizedBox.shrink()
+                      : const Icon(Icons.remove_red_eye_rounded, size: 16),
+                  label: AppLoadingSwitcher(
+                    isLoading: _isOpening,
+                    spinnerSize: 16,
+                    child: const Text('View PDF', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ),
             ],
           ),
         ),

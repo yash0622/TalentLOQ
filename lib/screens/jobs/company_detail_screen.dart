@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
+import '../../core/navigation/app_route.dart';
 import '../../services/drive_service.dart';
 import '../../services/application_visibility_state.dart';
 import '../../services/token_storage_service.dart';
@@ -108,7 +108,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
 
     // 1. Resume Check
     if (!widget.hasResume) {
-      final shouldRedirect = await showDialog<bool>(
+      final shouldRedirect = await AppRoute.showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Row(
@@ -145,7 +145,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
 
     // 2. Non-blocking Eligibility Warning Dialog
     if (!isEligible) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await AppRoute.showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Row(
@@ -185,9 +185,8 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
 
     final res = await _driveService.applyToDrive(widget.listingId);
 
-    setState(() => _isApplying = false);
-
     if (!mounted) return;
+    setState(() => _isApplying = false);
 
     if (res['success'] == true) {
       setState(() {
@@ -738,26 +737,28 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                   ),
                   child: SafeArea(
                     top: false,
-                    child: ElevatedButton(
-                      onPressed: (_hasApplied || _isApplying)
-                          ? null
-                          : () {
-                              HapticFeedback.lightImpact();
-                              _handleApply();
-                            },
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
-                        backgroundColor: _hasApplied ? AppColors.success : null,
-                      ),
-                      child: AppLoadingSwitcher(
-                        isLoading: _isApplying,
-                        spinnerSize: 20,
-                        child: Text(
-                          _hasApplied ? '✔ Applied' : 'Apply Now',
-                          key: ValueKey(_hasApplied),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
+                    child: AppScaleOnTap(
+                      enableHaptics: true,
+                      pressedScale: 0.97,
+                      onTap: (_hasApplied || _isApplying) ? null : () {},
+                      child: ElevatedButton(
+                        onPressed: (_hasApplied || _isApplying)
+                            ? null
+                            : _handleApply,
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          backgroundColor: _hasApplied ? AppColors.success : null,
+                        ),
+                        child: AppLoadingSwitcher(
+                          isLoading: _isApplying,
+                          spinnerSize: 20,
+                          child: Text(
+                            _hasApplied ? 'Applied' : 'Apply Now',
+                            key: ValueKey(_hasApplied),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
@@ -843,21 +844,16 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
   Widget _buildAtsDoctorCard(ThemeData theme, bool isDark) {
     if (_isLoadingAts) {
       return Card(
+        key: const ValueKey('ats-loading'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: const Padding(
           padding: EdgeInsets.all(16),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 14),
-              Text(
-                'Screening resume with ATS Doctor...',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-              ),
+              SkeletonBox(width: 180, height: 14),
+              SizedBox(height: 10),
+              SkeletonBox(width: double.infinity, height: 12),
             ],
           ),
         ),
@@ -865,7 +861,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
     }
 
     if (_atsAnalysis == null) {
-      return const SizedBox.shrink();
+      return const SizedBox.shrink(key: ValueKey('ats-empty'));
     }
 
     final score = (_atsAnalysis!['ats_score'] as num?)?.toInt() ?? 0;

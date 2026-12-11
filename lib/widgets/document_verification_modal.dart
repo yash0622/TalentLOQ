@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion/app_motion.dart';
 import '../core/navigation/app_route.dart';
 import '../services/recruiter_service.dart';
 import '../theme/app_colors.dart';
@@ -215,7 +216,7 @@ class _DocumentVerificationModalState extends State<DocumentVerificationModal> {
 
   Future<void> _rejectDocument() async {
     final reasonController = TextEditingController();
-    final shouldReject = await showDialog<bool>(
+    final shouldReject = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reject Document'),
@@ -373,24 +374,28 @@ class _DocumentVerificationModalState extends State<DocumentVerificationModal> {
             // Run AI Vision Extraction Button (Recruiter LLM Key)
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _isExtracting ? null : _runAIExtraction,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.lightPrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                icon: _isExtracting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: Text(
-                  _isExtracting ? 'Extracting document details...' : '✨ Run Document Extraction',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              height: 46,
+              child: AppScaleOnTap(
+                enableHaptics: true,
+                onTap: _isExtracting ? null : _runAIExtraction,
+                child: ElevatedButton.icon(
+                  onPressed: _isExtracting ? null : _runAIExtraction,
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 46),
+                    backgroundColor: AppColors.lightPrimary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  icon: _isExtracting
+                      ? const SizedBox.shrink()
+                      : const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: AppLoadingSwitcher(
+                    isLoading: _isExtracting,
+                    child: const Text(
+                      'Run Extraction',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -502,34 +507,45 @@ class _DocumentVerificationModalState extends State<DocumentVerificationModal> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _isSubmitting ? null : _rejectDocument,
-                    icon: const Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
-                    label: const Text('Reject', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.error),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  child: AppScaleOnTap(
+                    enableHaptics: true,
+                    onTap: _isSubmitting ? null : _rejectDocument,
+                    child: OutlinedButton.icon(
+                      onPressed: _isSubmitting ? null : _rejectDocument,
+                      icon: const Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
+                      label: const Text('Reject', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 46),
+                        side: const BorderSide(color: AppColors.error),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton.icon(
-                    onPressed: _isSubmitting ? null : _approveAndSync,
-                    icon: _isSubmitting
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                        : const Icon(Icons.check_circle_rounded, size: 18),
-                    label: Text(
-                      _isSubmitting ? 'Syncing...' : 'Approve & Sync Profile',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.success,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  child: AppScaleOnTap(
+                    enableHaptics: true,
+                    onTap: _isSubmitting ? null : _approveAndSync,
+                    child: ElevatedButton.icon(
+                      onPressed: _isSubmitting ? null : _approveAndSync,
+                      icon: _isSubmitting
+                          ? const SizedBox.shrink()
+                          : const Icon(Icons.check_circle_rounded, size: 18),
+                      label: AppLoadingSwitcher(
+                        isLoading: _isSubmitting,
+                        child: const Text(
+                          'Approve & Sync Profile',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 46),
+                        backgroundColor: AppColors.success,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                     ),
                   ),
                 ),

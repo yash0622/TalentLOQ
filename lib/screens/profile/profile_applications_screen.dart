@@ -7,7 +7,6 @@ import '../info/about_us_screen.dart';
 import '../info/privacy_policy_screen.dart';
 import '../info/terms_conditions_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
@@ -409,10 +408,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon is IconData)
-                Icon(icon, size: 14, color: color)
-              else
-                FaIcon(icon, size: 14, color: color),
+              Icon(icon, size: 14, color: color),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -684,26 +680,26 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     } catch (_) {}
   }
 
-  (String, dynamic, Color, Color) _getPlatformVisuals(String platform, bool isDark) {
+  (String, IconData, Color, Color) _getPlatformVisuals(String platform, bool isDark) {
     switch (platform.toLowerCase()) {
       case 'linkedin':
         return (
           'LinkedIn',
-          FontAwesomeIcons.linkedin,
+          Icons.work_outline_rounded,
           const Color(0xFF0A66C2),
           const Color(0xFF0A66C2).withValues(alpha: isDark ? 0.2 : 0.1),
         );
       case 'github':
         return (
           'GitHub',
-          FontAwesomeIcons.github,
+          Icons.code_rounded,
           isDark ? const Color(0xFFE6EDF3) : const Color(0xFF24292E),
           isDark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFF24292E).withValues(alpha: 0.08),
         );
       case 'leetcode':
         return (
           'LeetCode',
-          FontAwesomeIcons.code,
+          Icons.terminal_rounded,
           const Color(0xFFFFA116),
           const Color(0xFFFFA116).withValues(alpha: isDark ? 0.2 : 0.1),
         );
@@ -724,14 +720,14 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
       case 'hackerrank':
         return (
           'HackerRank',
-          FontAwesomeIcons.hackerrank,
+          Icons.military_tech_rounded,
           const Color(0xFF00EA64),
           const Color(0xFF00EA64).withValues(alpha: isDark ? 0.2 : 0.1),
         );
       case 'kaggle':
         return (
           'Kaggle',
-          FontAwesomeIcons.kaggle,
+          Icons.analytics_outlined,
           const Color(0xFF20BEFF),
           const Color(0xFF20BEFF).withValues(alpha: isDark ? 0.2 : 0.1),
         );
@@ -752,7 +748,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
       case 'twitter':
         return (
           'X / Twitter',
-          FontAwesomeIcons.xTwitter,
+          Icons.alternate_email_rounded,
           const Color(0xFF1DA1F2),
           const Color(0xFF1DA1F2).withValues(alpha: isDark ? 0.2 : 0.1),
         );
@@ -1159,7 +1155,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     final suggestedController = TextEditingController();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    showDialog(
+    AppRoute.showDialog(
       context: context,
       builder: (dCtx) {
         return AlertDialog(

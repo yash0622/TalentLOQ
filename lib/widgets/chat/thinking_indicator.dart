@@ -4,63 +4,54 @@ import 'package:flutter/material.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/theme/chat_theme.dart';
 
-/// Claude-inspired terracotta brand glyph with single-controller rotation + pulse.
+/// TalentLOQ AI brand mark matching the interlocking TL app icon.
 class ChatBrandGlyph extends StatelessWidget {
   final double size;
   final Color? color;
 
   const ChatBrandGlyph({
     super.key,
-    this.size = 20,
+    this.size = 22,
     this.color,
   });
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final resolvedColor = color ?? ChatTheme.of(context).accent;
-    return SizedBox(
+
+    final image = Image.asset(
+      'assets/logo/talentloq_agent_icon.png',
       width: size,
       height: size,
-      child: CustomPaint(
-        painter: _BrandSparkPainter(color: resolvedColor),
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (_, _, _) => Icon(
+        Icons.auto_awesome_rounded,
+        size: size,
+        color: resolvedColor,
       ),
     );
-  }
-}
 
-class _BrandSparkPainter extends CustomPainter {
-  final Color color;
-
-  const _BrandSparkPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.shortestSide * 0.45;
-    final paint = Paint()
-      ..color = color
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = (size.shortestSide * 0.11).clamp(1.6, 3.2);
-
-    const rays = 8;
-    for (var i = 0; i < rays; i++) {
-      final angle = (i * math.pi) / (rays / 2);
-      final inner = size.shortestSide * 0.12;
-      final p1 = Offset(
-        center.dx + math.cos(angle) * inner,
-        center.dy + math.sin(angle) * inner,
+    if (!isDark) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: image,
       );
-      final p2 = Offset(
-        center.dx + math.cos(angle) * radius,
-        center.dy + math.sin(angle) * radius,
-      );
-      canvas.drawLine(p1, p2, paint);
     }
-  }
 
-  @override
-  bool shouldRepaint(covariant _BrandSparkPainter oldDelegate) =>
-      oldDelegate.color != color;
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(size * 0.28),
+      ),
+      child: image,
+    );
+  }
 }
 
 /// Thinking state row with rotating + pulsing terracotta glyph and cross-fading status.
@@ -92,7 +83,7 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
       duration: AppMotion.thinkingRotate,
     );
     if (widget.labels.length > 1) {
-      _labelTimer = Timer.periodic(const Duration(milliseconds: 2000), (_) {
+      _labelTimer = Timer.periodic(AppMotion.thinkingLabelCycle, (_) {
         if (!mounted) return;
         setState(() {
           _labelIndex = (_labelIndex + 1) % widget.labels.length;
@@ -144,17 +135,16 @@ class _ThinkingIndicatorState extends State<ThinkingIndicator>
                       child: staticGlyph,
                       builder: (context, child) {
                         final t = _controller.value;
-                        // Two 1.2s easeInOut-like pulse waves per 2.4s rotation turn
                         final wave = 0.5 - 0.5 * math.cos(t * 4 * math.pi);
-                        final scale = 0.9 + (0.2 * wave);
-                        final angle = t * 2 * math.pi;
+                        final scale = 0.92 + (0.14 * wave);
+                        final tilt = math.sin(t * 2 * math.pi) * 0.06;
 
                         return Transform.rotate(
-                          angle: angle,
+                          angle: tilt,
                           child: Transform.scale(
                             scale: scale,
                             child: Opacity(
-                              opacity: 0.6 + (0.4 * wave),
+                              opacity: 0.7 + (0.3 * wave),
                               child: child,
                             ),
                           ),

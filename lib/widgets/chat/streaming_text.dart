@@ -32,7 +32,7 @@ class _StreamingTextState extends State<StreamingText>
     super.initState();
     _chunkController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 170),
+      duration: AppMotion.streamingChunk,
     );
     _stablePrefix = widget.text;
     _chunkController.value = 1.0;

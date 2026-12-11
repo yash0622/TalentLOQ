@@ -10,8 +10,8 @@ load_dotenv()
 
 logger = logging.getLogger("talentloq.llm")
 
-FREE_GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
-FREE_GEMINI_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+FREE_GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]
+FREE_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
 FREE_MISTRAL_MODELS = ["open-mistral-7b", "mistral-small-latest"]
 FREE_OPENROUTER_MODELS = [
     "liquid/lfm-2.5-2.6b:free",
@@ -114,87 +114,124 @@ class LLMService:
             "total_tokens": total_tokens,
         }
 
+    @staticmethod
+    def _build_messages(
+        prompt: str,
+        system_prompt: Optional[str] = None,
+        messages: Optional[List[Dict[str, str]]] = None,
+    ) -> List[Dict[str, str]]:
+        """Builds normalized OpenAI-style chat messages preserving system role ordering."""
+        if messages:
+            msgs = [dict(m) for m in messages]
+            if system_prompt and not any(m.get("role") == "system" for m in msgs):
+                msgs.insert(0, {"role": "system", "content": system_prompt})
+            if prompt and (not msgs or msgs[-1].get("content") != prompt):
+                msgs.append({"role": "user", "content": prompt})
+            return msgs
+        msgs = []
+        if system_prompt:
+            msgs.append({"role": "system", "content": system_prompt})
+        if prompt:
+            msgs.append({"role": "user", "content": prompt})
+        return msgs
+
+    async def _try_openai_compat(
+        self,
+        client: Any,
+        provider: str,
+        models: List[str],
+        chat_msgs: List[Dict[str, str]],
+        max_tokens: int,
+        temperature: float,
+        start_time: float,
+        fallback_used: bool,
+        errors: List[str],
+    ) -> Optional[Dict[str, Any]]:
+        """Shared runner for OpenAI-compatible free providers (Groq, OpenRouter, Hugging Face)."""
+        for model_name in models:
+            try:
+                res = await asyncio.to_thread(
+                    client.chat.completions.create,
+                    model=model_name,
+                    messages=chat_msgs,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+                text = (res.choices[0].message.content or "").strip()
+                usage = getattr(res, "usage", None)
+                p_tok = int(getattr(usage, "prompt_tokens", 0) or 0)
+                c_tok = int(getattr(usage, "completion_tokens", 0) or 0)
+                t_tok = int(getattr(usage, "total_tokens", 0) or (p_tok + c_tok))
+                latency_ms = (time.perf_counter() - start_time) * 1000
+                tokens_dict = self._print_token_usage(provider, model_name, p_tok, c_tok, t_tok, latency_ms=latency_ms)
+                return {
+                    "text": text,
+                    "provider": provider,
+                    "model": model_name,
+                    "is_free": True,
+                    "fallback_used": fallback_used,
+                    "tokens_used": tokens_dict,
+                    "latency_ms": latency_ms,
+                }
+            except Exception as e:
+                logger.warning(f"{provider.title()} {model_name} failed: {e}")
+                errors.append(f"{provider.title()} ({model_name}): {e}")
+        return None
+
     async def generate(
         self,
         prompt: str,
         system_prompt: Optional[str] = None,
         max_tokens: int = 500,
         messages: Optional[List[Dict[str, str]]] = None,
+        temperature: float = 0.2,
     ) -> Dict[str, Any]:
         """
         Executes generation strictly through free models across available providers.
-        Priority: Groq (Free) -> OpenRouter (:free) -> Mistral (Free) -> Gemini (Free) -> Hugging Face.
+        Priority: Groq (Free) -> Gemini (Free) -> Mistral (Free) -> OpenRouter (:free) -> Hugging Face.
         Supports multi-turn chat messages when provided.
         """
-        errors = []
+        errors: List[str] = []
         start_time = time.perf_counter()
-
-        def _get_messages() -> List[Dict[str, str]]:
-            if messages:
-                msgs = [dict(m) for m in messages]
-                has_system = any(m.get("role") == "system" for m in msgs)
-                if system_prompt and not has_system:
-                    msgs.insert(0, {"role": "system", "content": system_prompt})
-                if prompt and (not msgs or msgs[-1].get("content") != prompt):
-                    msgs.append({"role": "user", "content": prompt})
-                return msgs
-            msgs = []
-            if system_prompt:
-                msgs.append({"role": "system", "content": system_prompt})
-            if prompt:
-                msgs.append({"role": "user", "content": prompt})
-            return msgs
+        chat_msgs = self._build_messages(prompt, system_prompt, messages)
 
         # 1. Try Groq Free Tier
         if self.groq_client:
-            for model_name in FREE_GROQ_MODELS:
-                try:
-                    chat_msgs = _get_messages()
-                    # Ponytail: offload blocking sync SDK call to worker thread
-                    res = await asyncio.to_thread(
-                        self.groq_client.chat.completions.create,
-                        model=model_name,
-                        messages=chat_msgs,
-                        max_tokens=max_tokens,
-                    )
-                    text = (res.choices[0].message.content or "").strip()
-                    usage = getattr(res, "usage", None)
-                    p_tok = int(getattr(usage, "prompt_tokens", 0) or 0)
-                    c_tok = int(getattr(usage, "completion_tokens", 0) or 0)
-                    t_tok = int(getattr(usage, "total_tokens", 0) or (p_tok + c_tok))
-                    latency_ms = (time.perf_counter() - start_time) * 1000
-                    tokens_dict = self._print_token_usage("groq", model_name, p_tok, c_tok, t_tok, latency_ms=latency_ms)
+            out = await self._try_openai_compat(
+                self.groq_client, "groq", FREE_GROQ_MODELS, chat_msgs, max_tokens, temperature, start_time, False, errors
+            )
+            if out is not None:
+                return out
 
-                    return {
-                        "text": text,
-                        "provider": "groq",
-                        "model": model_name,
-                        "is_free": True,
-                        "fallback_used": False,
-                        "tokens_used": tokens_dict,
-                        "latency_ms": latency_ms,
-                    }
-                except Exception as e:
-                    logger.warning(f"Groq {model_name} failed: {e}")
-                    errors.append(f"Groq ({model_name}): {e}")
-
-        # 2. Try Gemini Free Tier
+        # 2. Try Gemini Free Tier (with explicit system_instruction, temperature, and max_output_tokens)
         if self.gemini_client:
+            sys_parts = [m["content"] for m in chat_msgs if m.get("role") == "system" and m.get("content")]
+            sys_inst = "\n\n".join(sys_parts) if sys_parts else None
+            convo = [m for m in chat_msgs if m.get("role") != "system"]
+            try:
+                from google.genai import types as genai_types
+                gem_contents = [
+                    genai_types.Content(
+                        role="model" if m.get("role") == "assistant" else "user",
+                        parts=[genai_types.Part.from_text(text=m.get("content", ""))],
+                    )
+                    for m in convo
+                ] or prompt
+                gem_cfg = genai_types.GenerateContentConfig(
+                    system_instruction=sys_inst,
+                    temperature=temperature,
+                    max_output_tokens=max_tokens,
+                )
+            except Exception:
+                gem_contents = "\n\n".join(f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}" for m in convo) or prompt
+                gem_cfg = None
+
             for model_name in FREE_GEMINI_MODELS:
                 try:
-                    if messages:
-                        full_content = "\n\n".join(
-                            f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}"
-                            for m in messages
-                        )
-                    else:
-                        full_content = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
-                    # Ponytail: offload blocking sync SDK call to worker thread
-                    res = await asyncio.to_thread(
-                        self.gemini_client.models.generate_content,
-                        model=model_name,
-                        contents=full_content,
-                    )
+                    kwargs = {"model": model_name, "contents": gem_contents}
+                    if gem_cfg is not None:
+                        kwargs["config"] = gem_cfg
+                    res = await asyncio.to_thread(self.gemini_client.models.generate_content, **kwargs)
                     text = (res.text or "").strip()
                     usage = getattr(res, "usage_metadata", None)
                     p_tok = int(getattr(usage, "prompt_token_count", 0) or 0)
@@ -220,13 +257,12 @@ class LLMService:
         if self.mistral_client:
             for model_name in FREE_MISTRAL_MODELS:
                 try:
-                    chat_msgs = _get_messages()
-                    # Ponytail: offload blocking sync SDK call to worker thread
                     res = await asyncio.to_thread(
                         self.mistral_client.chat.complete,
                         model=model_name,
                         messages=chat_msgs,
                         max_tokens=max_tokens,
+                        temperature=temperature,
                     )
                     text = (res.choices[0].message.content or "").strip()
                     usage = getattr(res, "usage", None)
@@ -249,70 +285,17 @@ class LLMService:
                     logger.warning(f"Mistral {model_name} failed: {e}")
                     errors.append(f"Mistral ({model_name}): {e}")
 
-        # 4. Try OpenRouter :free Models
-        if self.openrouter_client:
-            for model_name in FREE_OPENROUTER_MODELS:
-                try:
-                    chat_msgs = _get_messages()
-                    # Ponytail: offload blocking sync SDK call to worker thread
-                    res = await asyncio.to_thread(
-                        self.openrouter_client.chat.completions.create,
-                        model=model_name,
-                        messages=chat_msgs,
-                        max_tokens=max_tokens,
-                    )
-                    text = (res.choices[0].message.content or "").strip()
-                    usage = getattr(res, "usage", None)
-                    p_tok = int(getattr(usage, "prompt_tokens", 0) or 0)
-                    c_tok = int(getattr(usage, "completion_tokens", 0) or 0)
-                    t_tok = int(getattr(usage, "total_tokens", 0) or (p_tok + c_tok))
-                    latency_ms = (time.perf_counter() - start_time) * 1000
-                    tokens_dict = self._print_token_usage("openrouter", model_name, p_tok, c_tok, t_tok, latency_ms=latency_ms)
-
-                    return {
-                        "text": text,
-                        "provider": "openrouter",
-                        "model": model_name,
-                        "is_free": True,
-                        "fallback_used": True,
-                        "tokens_used": tokens_dict,
-                        "latency_ms": latency_ms,
-                    }
-                except Exception as e:
-                    logger.warning(f"OpenRouter {model_name} failed: {e}")
-                    errors.append(f"OpenRouter ({model_name}): {e}")
-
-        # 5. Try Hugging Face Free Serverless Models
-        if self.hf_client:
-            for model_name in FREE_HUGGINGFACE_MODELS:
-                try:
-                    chat_msgs = _get_messages()
-                    res = await asyncio.to_thread(
-                        self.hf_client.chat.completions.create,
-                        model=model_name,
-                        messages=chat_msgs,
-                        max_tokens=max_tokens,
-                    )
-                    text = (res.choices[0].message.content or "").strip()
-                    usage = getattr(res, "usage", None)
-                    p_tok = int(getattr(usage, "prompt_tokens", 0) or 0)
-                    c_tok = int(getattr(usage, "completion_tokens", 0) or 0)
-                    t_tok = int(getattr(usage, "total_tokens", 0) or (p_tok + c_tok))
-                    latency_ms = (time.perf_counter() - start_time) * 1000
-                    tokens_dict = self._print_token_usage("huggingface", model_name, p_tok, c_tok, t_tok, latency_ms=latency_ms)
-
-                    return {
-                        "text": text,
-                        "provider": "huggingface",
-                        "model": model_name,
-                        "is_free": True,
-                        "fallback_used": True,
-                        "tokens_used": tokens_dict,
-                        "latency_ms": latency_ms,
-                    }
-                except Exception as e:
-                    logger.warning(f"Hugging Face {model_name} failed: {e}")
-                    errors.append(f"Hugging Face ({model_name}): {e}")
+        # 4. Try OpenRouter :free Models & 5. Hugging Face Free Serverless Models
+        for client_obj, prov_name, model_list in [
+            (self.openrouter_client, "openrouter", FREE_OPENROUTER_MODELS),
+            (self.hf_client, "huggingface", FREE_HUGGINGFACE_MODELS),
+        ]:
+            if client_obj:
+                out = await self._try_openai_compat(
+                    client_obj, prov_name, model_list, chat_msgs, max_tokens, temperature, start_time, True, errors
+                )
+                if out is not None:
+                    return out
 
         return {
             "text": "All free AI models are currently unavailable.",
@@ -329,36 +312,22 @@ class LLMService:
         system_prompt: Optional[str] = None,
         max_tokens: int = 500,
         messages: Optional[List[Dict[str, str]]] = None,
+        temperature: float = 0.2,
     ):
         """
         Streams response tokens chunk-by-chunk using Groq, falling back to full generation.
         """
-        def _get_messages() -> List[Dict[str, str]]:
-            if messages:
-                msgs = [dict(m) for m in messages]
-                has_system = any(m.get("role") == "system" for m in msgs)
-                if system_prompt and not has_system:
-                    msgs.insert(0, {"role": "system", "content": system_prompt})
-                if prompt and (not msgs or msgs[-1].get("content") != prompt):
-                    msgs.append({"role": "user", "content": prompt})
-                return msgs
-            msgs = []
-            if system_prompt:
-                msgs.append({"role": "system", "content": system_prompt})
-            if prompt:
-                msgs.append({"role": "user", "content": prompt})
-            return msgs
+        chat_msgs = self._build_messages(prompt, system_prompt, messages)
 
         if self.groq_client:
             for model_name in FREE_GROQ_MODELS:
                 try:
-                    chat_msgs = _get_messages()
-                    # Ponytail: sync stream offloaded cleanly
                     stream = await asyncio.to_thread(
                         self.groq_client.chat.completions.create,
                         model=model_name,
                         messages=chat_msgs,
                         max_tokens=max_tokens,
+                        temperature=temperature,
                         stream=True,
                     )
                     for chunk in stream:
@@ -369,8 +338,9 @@ class LLMService:
                 except Exception as e:
                     logger.warning(f"Groq stream {model_name} failed: {e}")
 
-        # Fallback to standard generation and yield in one or word pieces
-        res = await self.generate(prompt=prompt, system_prompt=system_prompt, max_tokens=max_tokens, messages=messages)
+        res = await self.generate(
+            prompt=prompt, system_prompt=system_prompt, max_tokens=max_tokens, messages=messages, temperature=temperature
+        )
         full_text = res.get("text", "")
         if full_text:
             yield full_text

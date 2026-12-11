@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/navigation/app_route.dart';
 import '../theme/app_colors.dart';
 
 /// Centralized permission and confirmation dialogs for:
@@ -14,7 +15,7 @@ class PermissionDialogs {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final result = await showDialog<bool>(
+    final result = await AppRoute.showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
@@ -143,7 +144,7 @@ class PermissionDialogs {
     final isDark = theme.brightness == Brightness.dark;
     final color = brandColor ?? AppColors.lightPrimary;
 
-    final result = await showDialog<bool>(
+    final result = await AppRoute.showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
@@ -272,7 +273,7 @@ class PermissionDialogs {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final result = await showDialog<bool>(
+    final result = await AppRoute.showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {

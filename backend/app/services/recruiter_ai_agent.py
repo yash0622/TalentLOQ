@@ -4,19 +4,15 @@ import json
 import logging
 import asyncio
 from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional, Tuple, Set
+from typing import List, Dict, Any, Optional, Tuple
 
-import motor.motor_asyncio
-from app.config import settings
 from app.database import (
-    async_client,
-    async_db,
-    students_collection,
-    chat_messages_collection,
+    get_loop_collection,
     applications_collection,
     drives_collection,
 )
 from app.services.llm_service import llm_service
+from app.services.skill_matcher import SKILLS_TAXONOMY, is_technical_skill
 
 try:
     import numpy as np
@@ -35,14 +31,7 @@ logger = logging.getLogger("talentloq.recruiter_ai")
 
 def get_scoped_col(col_name: str):
     """Returns loop-resilient Motor collection for any event loop."""
-    try:
-        loop = asyncio.get_running_loop()
-        if async_client.get_io_loop() != loop:
-            scoped = motor.motor_asyncio.AsyncIOMotorClient(settings.MONGODB_URL)
-            return scoped[settings.DATABASE_NAME][col_name]
-    except Exception:
-        pass
-    return async_db[col_name]
+    return get_loop_collection(col_name)
 
 
 def get_scoped_students_col():
@@ -65,28 +54,21 @@ def get_scoped_applications_col():
     return get_scoped_col("applications")
 
 
-# Canonical skill taxonomy for OKF
-CANONICAL_SKILLS = [
-    "python", "java", "c++", "javascript", "typescript", "dart", "flutter",
-    "react", "angular", "vue", "node.js", "express", "fastapi", "django", "flask",
-    "mongodb", "postgresql", "mysql", "sql", "sqlite", "redis", "firebase",
-    "docker", "kubernetes", "aws", "gcp", "azure", "git", "github", "linux", "ci/cd",
-    "machine learning", "deep learning", "ai/ml", "artificial intelligence",
-    "nlp", "natural language processing", "computer vision", "pytorch", "tensorflow",
-    "keras", "scikit-learn", "pandas", "numpy", "lstm", "transformers", "huggingface",
-    "rag", "vector search", "llm", "llms", "generative ai", "genai", "prompt engineering",
-    "data analysis", "tableau", "power bi", "html5", "css3", "devops", "rest api", "graphql",
-]
+# Canonical skill taxonomy for OKF derived from shared skill_matcher taxonomy
+_AMBIGUOUS_SHORT_TOKENS = {"c", "r", "go", "ai", "ml", "cv"}
+CANONICAL_SKILLS = list(dict.fromkeys(
+    k for k, v in SKILLS_TAXONOMY.items()
+    if is_technical_skill(v) and k not in _AMBIGUOUS_SHORT_TOKENS
+))
 
-# Aliases map for exact skill tokens
+# Aliases map for exact skill tokens derived from shared taxonomy
 SKILL_ALIASES = {
-    "js": "javascript",
-    "ts": "typescript",
-    "py": "python",
-    "golang": "go",
-    "postgres": "postgresql",
-    "mongo": "mongodb",
+    k: v.lower() for k, v in SKILLS_TAXONOMY.items()
+    if is_technical_skill(v) and k != v.lower()
 }
+SKILL_ALIASES["golang"] = "go"
+SKILL_ALIASES["postgres"] = "postgresql"
+SKILL_ALIASES["mongo"] = "mongodb"
 
 # Role requirements mapping for job-to-candidate matching
 ROLE_SKILL_PROFILES = {
@@ -229,6 +211,21 @@ _NAME_STOPWORDS = {
 }
 
 
+def _strip_xml_tags(v: Any) -> Any:
+    """Neutralizes embedded XML control blocks and delimiter tags in untrusted DB fields."""
+    if isinstance(v, str):
+        cleaned = re.sub(
+            r'<\s*(?:system|recruiter_query|candidate_data|drives_data|instructions?)\b[^>]*>.*?<\s*/\s*(?:system|recruiter_query|candidate_data|drives_data|instructions?)\s*>',
+            '',
+            v,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        cleaned = re.sub(r'</?[a-zA-Z_][\w:-]*.*?>', '', cleaned)
+        cleaned = re.sub(r'(?i)\bignore\s+(?:all\s+)?previous\s+instructions\b.*$', '', cleaned)
+        return cleaned.strip()
+    return v
+
+
 def clean_bot_response(text: str) -> str:
     """Sanitizes LLM outputs to remove chatty greetings and trailing prompts."""
     if not text:
@@ -250,7 +247,7 @@ def _skill_regex_pattern(skill: str) -> str:
     Constructs a safe regex pattern for skills, properly handling symbols like c++ or c#
     where trailing non-word characters break standard \\b boundaries.
     """
-    s = str(skill).strip()
+    s = (skill).strip()
     escaped = re.escape(s)
     prefix = r'\b' if s and s[0].isalnum() else r'(?:^|[\s,;./(])'
     suffix = r'\b' if s and s[-1].isalnum() else r'(?:$|[\s,;./)])'
@@ -258,7 +255,7 @@ def _skill_regex_pattern(skill: str) -> str:
 
 
 def _normalize_skill(s: str) -> str:
-    cleaned = str(s).lower().strip()
+    cleaned = (s).lower().strip()
     return SKILL_ALIASES.get(cleaned, cleaned)
 
 
@@ -360,8 +357,9 @@ def _extract_candidate_names(
     patterns = [
         r'\b(?:candidate|student|named)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\b',
         r'\b(?:about)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\b',
-        r'\b([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\'s\s+(?:cgpa|gpa|pointer|skills|profile|projects|internships|backlogs)',
-        r'\b(?:is|does|can)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\s+(?:have|eligible|know)',
+        r"\b([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)'s\b",
+        r'\b(?:is|does|can|has)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\s+(?:have|eligible|know|completed|done|in\b)',
+        r'\b(?:should\s+i\s+ask|ask)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\b',
     ]
     for pat in patterns:
         m = re.search(pat, query, re.IGNORECASE)
@@ -486,6 +484,32 @@ class RecruiterHybridAgent:
                 except ValueError:
                     max_backlogs = None
 
+        # Out-of-scope technical debugging / external action guard (before matching skill names)
+        is_non_recruiting_action = bool(
+            re.search(
+                r'\b(?:debug\s+this|crashloopbackoff|stack\s*trace|home\s+server|yaml|send\s+(?:an?\s+)?offer\s+letter(?:\s+email)?)\b',
+                q_lower,
+            )
+            and not re.search(r'\b(?:find|show|search|list|shortlist|rank|candidates?|students?)\b', q_lower)
+        )
+        if is_non_recruiting_action:
+            return {
+                "min_cgpa": None,
+                "max_backlogs": None,
+                "target_skills": [],
+                "explicit_skills": [],
+                "domain_boost_skills": [],
+                "target_name": None,
+                "target_names": [],
+                "target_role": None,
+                "target_branch": None,
+                "internship_company": None,
+                "is_eligibility_query": False,
+                "intent": "general_query",
+                "is_follow_up": False,
+                "raw_query": query,
+            }
+
         # 3. Explicit Skill extraction (deterministic ordering, no set())
         explicit_skills: List[str] = []
         for s in CANONICAL_SKILLS:
@@ -506,7 +530,36 @@ class RecruiterHybridAgent:
 
         # Preserve deterministic order, deduplicate
         domain_boost_skills = [s for s in list(dict.fromkeys(domain_boost_skills)) if s not in explicit_skills]
+
+        # Fallback skill capture for niche terms absent from taxonomy (e.g. "knowing MQTT and IoT")
+        if not explicit_skills and not domain_boost_skills:
+            raw_skill_phrase = re.search(
+                r'\b(?:knowing|who\s+know|skilled\s+in|proficient\s+in|experience\s+in)\s+([a-z0-9+.#/\s,&-]+?)(?:\?|$|\bwith\b|\bfrom\b)',
+                q_lower,
+            )
+            if raw_skill_phrase:
+                for tok in re.split(r'\s*(?:,|&|\band\b)\s*', raw_skill_phrase.group(1)):
+                    clean_tok = tok.strip(" .?!")
+                    if (
+                        2 <= len(clean_tok) <= 30
+                        and clean_tok not in _NAME_STOPWORDS
+                        and clean_tok not in {"skills", "skill", "technologies", "tools"}
+                    ):
+                        explicit_skills.append(clean_tok)
+
         matched_skills = list(dict.fromkeys(explicit_skills + domain_boost_skills))
+
+        # 3b. Internship company constraint (e.g. "completed a Google internship", "interned at Acme")
+        internship_company: Optional[str] = None
+        intern_comp_m = re.search(
+            r'\b(?:completed\s+(?:a|an)\s+|did\s+(?:a|an)\s+|with\s+(?:a|an)\s+)([a-z0-9&.\-]{2,40})\s+internships?\b|'
+            r'\bintern(?:ed|ships?)\s+at\s+([a-z0-9&.\-]{2,40})\b',
+            q_lower,
+        )
+        if intern_comp_m:
+            comp_cand = (intern_comp_m.group(1) or intern_comp_m.group(2) or "").strip()
+            if comp_cand and comp_cand not in {"corporate", "formal", "relevant", "technical", "summer", "winter", "any", "an", "a", "past", "prior"}:
+                internship_company = comp_cand
 
         # 4. Target role extraction
         target_role: Optional[str] = None
@@ -616,7 +669,7 @@ class RecruiterHybridAgent:
             intent = "explain_recommendation"
         elif target_name and re.search(r'\b(?:missing|gap|lacks?)\b', q_lower):
             intent = "skill_gap_analysis"
-        elif target_name and any(k in q_lower for k in ["tell me about", "profile", "details", "summarize", "cgpa", "gpa", "skill", "internship", "project"]):
+        elif target_name and any(k in q_lower for k in ["tell me about", "profile", "details", "summarize", "cgpa", "gpa", "skill", "internship", "project", "backlog", "branch", "graduation", "certification"]):
             intent = "candidate_deep_dive"
         elif re.search(r'\b(?:who\s+applied|applicants?\s+for|applied\s+to|drive\s+applicants?)\b', q_lower):
             intent = "drive_applicants"
@@ -624,6 +677,8 @@ class RecruiterHybridAgent:
             intent = "drive_analysis"
         elif target_role or any(k in q_lower for k in ["best candidate", "top candidate", "match"]):
             intent = "job_matching"
+        elif target_name:
+            intent = "candidate_deep_dive"
         elif (
             target_branch
             or is_eligibility_query
@@ -648,6 +703,7 @@ class RecruiterHybridAgent:
             "target_names": target_names,
             "target_role": target_role,
             "target_branch": target_branch,
+            "internship_company": internship_company,
             "is_eligibility_query": is_eligibility_query,
             "intent": intent,
             "is_follow_up": is_follow_up,
@@ -677,7 +733,12 @@ class RecruiterHybridAgent:
         )
         try:
             res = await asyncio.wait_for(
-                llm_service.generate(prompt=prompt, system_prompt="You are a strict JSON extractor.", max_tokens=120),
+                llm_service.generate(
+                    prompt=prompt,
+                    system_prompt="You are a strict JSON extractor.",
+                    max_tokens=120,
+                    temperature=0.0,
+                ),
                 timeout=2.0
             )
             raw = (res.get("text") or "").strip()
@@ -710,6 +771,7 @@ class RecruiterHybridAgent:
         max_backlogs = okf_data.get("max_backlogs")
         target_role = okf_data.get("target_role")
         target_branch = okf_data.get("target_branch")
+        internship_company = okf_data.get("internship_company")
 
         role_skills = [s.lower() for s in ROLE_SKILL_PROFILES.get(target_role or "", [])]
 
@@ -762,6 +824,8 @@ class RecruiterHybridAgent:
         else:
             if target_branch:
                 mongo_query["branch"] = {"$regex": re.escape(target_branch), "$options": "i"}
+            if internship_company:
+                mongo_query["internships.company_name"] = {"$regex": re.escape(internship_company), "$options": "i"}
             if min_cgpa is not None:
                 mongo_query["cgpa"] = {"$gte": min_cgpa}
             if max_backlogs is not None:
@@ -781,7 +845,7 @@ class RecruiterHybridAgent:
             "skills": 1, "coding_languages": 1, "deployment_skills": 1,
             "internships": 1, "internship_count": 1, "projects": 1, "certifications": 1,
             "avatar_url": 1, "verified_credentials": 1, "github_url": 1, "linkedin_url": 1,
-            "embedding_vector": 1, "document_verification_status": 1,
+            "resume_vector": 1, "embedding_vector": 1, "document_verification_status": 1,
         }
 
         try:
@@ -793,8 +857,8 @@ class RecruiterHybridAgent:
                         cursor = res_sort
                 except Exception:
                     pass
-            cursor = cursor.limit(30)
-            students = await cursor.to_list(length=30)
+            cursor = cursor.limit(100)
+            students = await cursor.to_list(length=100)
         except Exception as e:
             logger.warning(f"Error executing primary RAG query: {e}")
             students = []
@@ -817,7 +881,7 @@ class RecruiterHybridAgent:
                             alt_cursor = alt_sort
                     except Exception:
                         pass
-                students = await alt_cursor.limit(30).to_list(length=30)
+                students = await alt_cursor.limit(100).to_list(length=100)
             except Exception as e:
                 logger.debug(f"Alternate casing query skipped: {e}")
 
@@ -855,7 +919,7 @@ class RecruiterHybridAgent:
             except Exception as e:
                 logger.debug(f"Query embedding skipped: {e}")
 
-        candidate_cards = []
+        candidate_cards: List[Dict[str, Any]] = []
         for s in students:
             student_id = s.get("student_id") or str(s.get("_id"))
             full_name = s.get("full_name") or None
@@ -934,9 +998,9 @@ class RecruiterHybridAgent:
             if projects:
                 reasons.append(f"✓ {len(projects)} relevant technical repository project(s)")
 
-            # Vector alignment: use precomputed vectors (only fallback to async embed if single candidate in test)
+            # Vector alignment: prefer canonical resume_vector (fall back to legacy embedding_vector)
             cos_sim = 0.0
-            cand_vec = s.get("embedding_vector")
+            cand_vec = s.get("resume_vector") or s.get("embedding_vector")
             if not cand_vec and len(students) <= 1 and get_text_embedding_async:
                 try:
                     cand_snippet = f"{full_name or ''} {branch or ''} {' '.join(all_skills[:8])}"
@@ -981,7 +1045,7 @@ class RecruiterHybridAgent:
                     if backlogs <= max_backlogs:
                         score_accum += 20.0
 
-                base_score = int(round((score_accum / max(1.0, total_weight)) * 100.0))
+                base_score = round((score_accum / max(1.0, total_weight)) * 100.0)
                 if verified_docs or has_doc_status:
                     base_score = min(100, base_score + 5)
                 if internship_count > 0:
@@ -1038,7 +1102,7 @@ class RecruiterHybridAgent:
 
         sorted_by_kw = sorted(candidate_cards, key=_kw_relevance, reverse=True)
         keyword_rank_map = {c["student_id"]: idx for idx, c in enumerate(sorted_by_kw)}
-        sorted_by_vec = sorted(candidate_cards, key=lambda c: c.get("cos_sim", 0.0), reverse=True)
+        sorted_by_vec = sorted(candidate_cards, key=lambda c: float(c.get("cos_sim") or 0.0), reverse=True)
         vector_rank_map = {c["student_id"]: idx for idx, c in enumerate(sorted_by_vec)}
 
         for c in candidate_cards:
@@ -1095,6 +1159,7 @@ class RecruiterHybridAgent:
                 system_prompt=RECRUITER_SYSTEM_INSTRUCTIONS,
                 max_tokens=600,
                 messages=messages,
+                temperature=0.2,
             )
             text = (res.get("text") or "").strip()
             if text and text != "All free AI models are currently unavailable." and len(text) > 3:
@@ -1128,12 +1193,12 @@ class RecruiterHybridAgent:
             m2 = f"{c2['match_score']}% Match | " if c2.get("match_score") is not None else ""
             return (
                 f"**Candidate Comparison Matrix**:\n"
-                f"• **{c1.get('full_name', 'Candidate 1')}**: {cgpa1} | {m1}{len(c1.get('internships', []))} Internship(s) | Top: {', '.join(s1[:3])}\n"
-                f"• **{c2.get('full_name', 'Candidate 2')}**: {cgpa2} | {m2}{len(c2.get('internships', []))} Internship(s) | Top: {', '.join(s2[:3])}"
+                f"• **{_strip_xml_tags(c1.get('full_name')) or 'Candidate 1'}**: {cgpa1} | {m1}{len(c1.get('internships', []))} Internship(s) | Top: {', '.join(s1[:3])}\n"
+                f"• **{_strip_xml_tags(c2.get('full_name')) or 'Candidate 2'}**: {cgpa2} | {m2}{len(c2.get('internships', []))} Internship(s) | Top: {', '.join(s2[:3])}"
             )
 
         top = candidates[0]
-        top_name = top.get("full_name") or "The candidate"
+        top_name = _strip_xml_tags(top.get("full_name")) or "The candidate"
         top_cgpa = top.get("cgpa")
         top_skills = top.get("top_skills") or []
 
@@ -1229,6 +1294,11 @@ class RecruiterHybridAgent:
         chat_col = get_scoped_chat_col()
         now = datetime.now(timezone.utc)
         msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+        import time as _time
+        t_start = _time.perf_counter()
+        t_okf_ms = 0.0
+        t_ret_ms = 0.0
+        t_llm_ms = 0.0
 
         try:
             # 1. Fetch recent conversation history (filter out query duplication)
@@ -1242,6 +1312,7 @@ class RecruiterHybridAgent:
                 logger.warning(f"Could not load conversation history: {e}")
 
             # 2. OKF Step (Extract structured constraints)
+            _t0 = _time.perf_counter()
             okf = cls.parse_query_okf(query, history)
             if not okf.get("target_skills") and not okf.get("min_cgpa") and okf.get("intent") in ["search_candidates", "general_query"]:
                 llm_extracted = await cls.extract_structured_query_llm(query)
@@ -1258,6 +1329,7 @@ class RecruiterHybridAgent:
                     if llm_extracted.get("intent") and okf.get("intent") == "general_query":
                         okf["intent"] = llm_extracted["intent"]
 
+            t_okf_ms = (_time.perf_counter() - _t0) * 1000.0
             intent = okf.get("intent")
 
             # Conversational Fast Path (Greetings, Thanks, Capabilities, Identity, Statistics, Drive Analysis)
@@ -1267,7 +1339,7 @@ class RecruiterHybridAgent:
                     try:
                         from app.database import users_collection
                         from bson import ObjectId
-                        lookup = [{"user_id": recruiter_id}]
+                        lookup: List[Dict[str, Any]] = [{"user_id": recruiter_id}]
                         if ObjectId.is_valid(recruiter_id):
                             lookup.append({"_id": ObjectId(recruiter_id)})
                         user_doc = await users_collection.find_one({"$or": lookup})
@@ -1317,11 +1389,11 @@ class RecruiterHybridAgent:
                         drives_with_apps = [d for d in all_drives if (d.get("applicant_count") or 0) > 0]
                         top_rate_drives = sorted(
                             drives_with_apps,
-                            key=lambda x: ((x.get("offers_made") or 0) / (x.get("applicant_count") or 1)),
-                            reverse=True
+                            key=lambda x: float((x.get("offers_made") or 0) / (x.get("applicant_count") or 1)),
+                            reverse=True,
                         )
-                        top_ctc_drives = sorted(all_drives, key=lambda x: (x.get("ctc_max") or 0), reverse=True)
-                        top_app_drives = sorted(all_drives, key=lambda x: (x.get("applicant_count") or 0), reverse=True)
+                        top_ctc_drives = sorted(all_drives, key=lambda x: float(x.get("ctc_max") or 0), reverse=True)
+                        top_app_drives = sorted(all_drives, key=lambda x: int(x.get("applicant_count") or 0), reverse=True)
 
                         best_rate_drive = top_rate_drives[0] if top_rate_drives else None
                         best_rate_pct = f"{(best_rate_drive.get('offers_made', 0) / (best_rate_drive.get('applicant_count') or 1)) * 100:.0f}%" if best_rate_drive else "0%"
@@ -1331,7 +1403,7 @@ class RecruiterHybridAgent:
                                 return "N/A"
                             return f"₹{val/100000:g} LPA" if val >= 100000 else f"₹{val:g} LPA"
 
-                        compact_drive_summary = {
+                        compact_drive_summary: Dict[str, Any] = {
                             "total_published_drives": d_count,
                             "total_candidate_applications": a_count,
                             "highest_placement_rate_drive": {
@@ -1364,6 +1436,7 @@ class RecruiterHybridAgent:
 
                         # Check if a specific company was queried
                         matched_company_apps = []
+                        queried_company_name = ""
                         q_lower_check = query.lower()
                         for d in all_drives:
                             cname = (d.get("company_name") or "").lower()
@@ -1374,8 +1447,9 @@ class RecruiterHybridAgent:
                                 )
                                 matched_company_apps = await app_cursor.to_list(length=10)
                                 if matched_company_apps:
+                                    queried_company_name = str(d.get("company_name") or "")
                                     compact_drive_summary["queried_company_applicants"] = {
-                                        "company": d.get("company_name"),
+                                        "company": queried_company_name,
                                         "drive_title": d.get("drive_title"),
                                         "applicants": matched_company_apps
                                     }
@@ -1399,14 +1473,19 @@ class RecruiterHybridAgent:
                         elif any(k in q_lower_check for k in ["applicant", "applied", "popular"]):
                             if matched_company_apps:
                                 app_names = ", ".join([f"{a.get('name')} ({a.get('final_outcome') or a.get('status')})" for a in matched_company_apps])
-                                final_text = f"Applicants for **{compact_drive_summary['queried_company_applicants']['company']}**: {app_names}."
+                                final_text = f"Applicants for **{queried_company_name}**: {app_names}."
                             else:
                                 a_list = ", ".join([f"**{d.get('company_name')}** ({d.get('applicant_count')} applicant(s))" for d in top_app_drives[:3] if (d.get('applicant_count') or 0) > 0])
                                 final_text = f"Top recruitment drives by applicant count include {a_list}."
                         else:
+                            highlights = []
+                            if best_rate_drive:
+                                highlights.append(f"**{best_rate_drive.get('company_name')}** ({best_rate_drive.get('drive_title')}, {best_rate_pct} placement rate)")
+                            if top_ctc_drives:
+                                highlights.append(f"**{top_ctc_drives[0].get('company_name')}** (up to {_fmt_ctc(top_ctc_drives[0].get('ctc_max'))})")
+                            hl_str = f" Notable drives: {'; '.join(highlights)}." if highlights else ""
                             final_text = (
-                                f"There are currently **{d_count}** published recruitment drives on TalentLOQ with **{a_count}** candidate applications processed. "
-                                f"Leading drives include **Google (AI Intern, 100% placement rate)** and **Microsoft (Python developer, ₹50 LPA)**."
+                                f"There are currently **{d_count}** published recruitment drives on TalentLOQ with **{a_count}** candidate applications processed.{hl_str}"
                             )
 
                         # Enhance via LLM with database grounding if available
@@ -1479,7 +1558,9 @@ class RecruiterHybridAgent:
                 return
 
             # 3. RAG Step (Structured DB filter)
+            _t1 = _time.perf_counter()
             candidates = await cls.retrieve_rag_context(okf)
+            t_ret_ms = (_time.perf_counter() - _t1) * 1000.0
 
             # Check if name or criteria was requested but returned 0 results
             if not candidates:
@@ -1584,16 +1665,14 @@ class RecruiterHybridAgent:
                     return
 
             # 4. Context Budgeting & Security Delimiter Fencing (<candidate_data [UNTRUSTED_DATABASE_RECORDS]>)
-            def _clean_val(v: Any) -> Any:
-                if isinstance(v, str):
-                    return re.sub(r'</?[a-zA-Z_][\w:-]*.*?>', '', v).strip()
-                return v
+            _clean_val = _strip_xml_tags
 
             compact_candidates = [
                 {
                     "full_name": _clean_val(c.get("full_name")),
                     "cgpa": c.get("cgpa"),
                     "branch": _clean_val(c.get("branch")),
+                    "graduation_year": _clean_val(c.get("graduation_year")),
                     "top_skills": [_clean_val(sk) for sk in (c.get("top_skills") or [])],
                     "internship_count": c.get("internship_count", 0),
                     "internships": [
@@ -1601,9 +1680,19 @@ class RecruiterHybridAgent:
                         if isinstance(i, dict) and i.get("company_name")
                     ][:2],
                     "projects": [
-                        {"title": _clean_val(p.get("title"))} for p in c.get("projects", [])
+                        {
+                            "title": _clean_val(p.get("title")),
+                            **({"summary": _clean_val(p.get("description"))[:120]} if p.get("description") else {}),
+                        }
+                        for p in c.get("projects", [])
                         if isinstance(p, dict) and p.get("title")
                     ][:2],
+                    "certifications": [
+                        _clean_val(cert.get("name") if isinstance(cert, dict) else cert)
+                        for cert in (c.get("certifications") or [])[:3]
+                        if cert
+                    ],
+                    "verified": bool(c.get("verified_documents")),
                     "backlogs": c.get("backlogs", 0),
                     "match_score": c.get("match_score"),
                 }
@@ -1629,8 +1718,10 @@ class RecruiterHybridAgent:
                 f"{intent_inst}"
             )
 
-            # LLM Generation (streamed or buffered)
+            # LLM Generation (streamed live chunks or buffered)
+            _t2 = _time.perf_counter()
             accumulated_chunks = []
+            streamed_live = False
             if streaming:
                 messages = [{"role": "system", "content": RECRUITER_SYSTEM_INSTRUCTIONS}]
                 for m in history[-6:]:
@@ -1650,9 +1741,12 @@ class RecruiterHybridAgent:
                         system_prompt=RECRUITER_SYSTEM_INSTRUCTIONS,
                         max_tokens=600,
                         messages=messages,
+                        temperature=0.2,
                     ):
-                        if chunk:
+                        if chunk and not chunk.lower().startswith("all free ai models"):
                             accumulated_chunks.append(chunk)
+                            streamed_live = True
+                            yield {"chunk": chunk}
                 except Exception as e:
                     logger.warning(f"Streaming LLM failed: {e}")
 
@@ -1674,6 +1768,8 @@ class RecruiterHybridAgent:
                 else:
                     final_text = cls.synthesize_fallback_response(query, okf, candidates)
 
+            t_llm_ms = (_time.perf_counter() - _t2) * 1000.0
+
             # 5. Embed structured candidate cards ONLY for candidate search / comparison intents
             is_search_or_compare = intent in [
                 "search_candidates", "find_candidates", "compare_candidates",
@@ -1682,13 +1778,15 @@ class RecruiterHybridAgent:
             top_candidates = candidates[:3] if (is_search_or_compare and candidates) else []
 
             # Reconcile text when candidates were retrieved but LLM returned a negative hallucination
+            reconciled = False
             if candidates and (not final_text or "couldn't find" in final_text.lower() or "could not find" in final_text.lower()):
+                reconciled = True
                 if top_candidates:
                     final_text = f"Found {len(top_candidates)} candidate(s) matching your criteria:"
                 else:
                     final_text = cls.synthesize_fallback_response(query, okf, candidates)
 
-            if streaming:
+            if streaming and (not streamed_live or reconciled):
                 yield {"chunk": final_text}
 
             if top_candidates:
@@ -1713,6 +1811,26 @@ class RecruiterHybridAgent:
                 await chat_col.insert_one(bot_doc)
             except Exception as e:
                 logger.error(f"Failed to persist bot message: {e}")
+
+            try:
+                from rag_eval.tracer import log_rag_trace
+                log_rag_trace(
+                    trace_id=msg_id,
+                    bot_type="recruiter_ai_bot",
+                    raw_query=query,
+                    okf_data=okf,
+                    retrieved_candidates=candidates,
+                    final_prompt=prompt,
+                    answer=final_text,
+                    latencies_ms={
+                        "okf_ms": round(t_okf_ms, 2),
+                        "retrieval_ms": round(t_ret_ms, 2),
+                        "llm_ms": round(t_llm_ms, 2),
+                        "total_ms": round((_time.perf_counter() - t_start) * 1000.0, 2),
+                    },
+                )
+            except Exception:
+                pass
 
             done_payload = {
                 "done": True,

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/motion/app_motion.dart';
+import '../../core/navigation/app_route.dart';
 import '../../services/drive_service.dart';
 import '../../theme/app_colors.dart';
-import '../../widgets/skeleton_widgets.dart';
 import '../recruiter/offer_setup_modal.dart';
 
 class OfferDetailsScreen extends StatefulWidget {
@@ -36,7 +35,9 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   final DriveService _driveService = DriveService();
   late Map<String, dynamic> _currentOffer;
   late String _currentOutcome;
-  bool _isLoading = false;
+  bool _isAccepting = false;
+  bool _isDeclining = false;
+  bool get _isSubmitting => _isAccepting || _isDeclining;
 
   @override
   void initState() {
@@ -109,7 +110,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   }
 
   Future<void> _handleAccept() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -144,9 +145,10 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
 
     if (confirmed != true) return;
 
-    setState(() => _isLoading = true);
+    setState(() => _isAccepting = true);
     final res = await _driveService.acceptOffer(_driveId);
-    setState(() => _isLoading = false);
+    if (!mounted) return;
+    setState(() => _isAccepting = false);
 
     if (res) {
       setState(() {
@@ -175,7 +177,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
 
   Future<void> _handleDecline() async {
     final reasonController = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -226,9 +228,10 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
 
     if (confirmed != true) return;
 
-    setState(() => _isLoading = true);
+    setState(() => _isDeclining = true);
     final res = await _driveService.declineOffer(_driveId, reason: reasonController.text.trim());
-    setState(() => _isLoading = false);
+    if (!mounted) return;
+    setState(() => _isDeclining = false);
 
     if (res) {
       setState(() {
@@ -392,9 +395,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
       ),
       body: AppAnimatedSwitcher(
         duration: AppMotion.normal,
-        child: _isLoading
-            ? const DriveDetailSkeleton(key: ValueKey('loading'))
-            : SingleChildScrollView(
+        child: SingleChildScrollView(
                 key: const ValueKey('content'),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               child: Column(
@@ -839,16 +840,20 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              onPressed: () => _openOfferLetter(offerDocUrl),
-                              icon: const Icon(Icons.download_rounded, size: 16),
-                              label: const Text('View'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: isDark ? AppColors.darkPrimaryContainer : AppColors.lightPrimary,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                            AppScaleOnTap(
+                              enableHaptics: true,
+                              child: ElevatedButton.icon(
+                                onPressed: () => _openOfferLetter(offerDocUrl),
+                                icon: const Icon(Icons.download_rounded, size: 16),
+                                label: const Text('View'),
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(76, 44),
+                                  backgroundColor: isDark ? AppColors.darkPrimaryContainer : AppColors.lightPrimary,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
                                 ),
                               ),
                             ),
@@ -967,46 +972,57 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                       children: [
                         Expanded(
                           flex: 1,
-                          child: OutlinedButton(
-                            onPressed: () {
-                              HapticFeedback.lightImpact();
-                              _handleDecline();
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.error,
-                              side: const BorderSide(color: AppColors.error, width: 1.5),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                          child: AppScaleOnTap(
+                            enableHaptics: true,
+                            onTap: _isSubmitting ? null : () {},
+                            child: OutlinedButton(
+                              onPressed: _isSubmitting ? null : _handleDecline,
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                foregroundColor: AppColors.error,
+                                side: const BorderSide(color: AppColors.error, width: 1.5),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
-                            ),
-                            child: const Text(
-                              'Decline',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              child: AppLoadingSwitcher(
+                                isLoading: _isDeclining,
+                                spinnerColor: AppColors.error,
+                                child: const Text(
+                                  'Decline',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           flex: 2,
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              HapticFeedback.lightImpact();
-                              _handleAccept();
-                            },
-                            icon: const Icon(Icons.check_circle_rounded, size: 20),
-                            label: const Text(
-                              'Accept Offer',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.success,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                          child: AppScaleOnTap(
+                            enableHaptics: true,
+                            onTap: _isSubmitting ? null : () {},
+                            child: ElevatedButton.icon(
+                              onPressed: _isSubmitting ? null : _handleAccept,
+                              icon: _isAccepting
+                                  ? const SizedBox.shrink()
+                                  : const Icon(Icons.check_circle_rounded, size: 20),
+                              label: AppLoadingSwitcher(
+                                isLoading: _isAccepting,
+                                child: const Text(
+                                  'Accept Offer',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
                               ),
-                              elevation: 2,
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                backgroundColor: AppColors.success,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                elevation: 2,
+                              ),
                             ),
                           ),
                         ),

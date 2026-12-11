@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../services/recruiter_service.dart';
 import '../../theme/app_colors.dart';
@@ -18,6 +19,7 @@ class MyListingsScreen extends StatefulWidget {
 class _MyListingsScreenState extends State<MyListingsScreen> {
   final RecruiterService _recruiterService = RecruiterService();
   bool _isLoading = true;
+  String? _publishingId;
   List<dynamic> _listings = [];
 
   @override
@@ -27,8 +29,9 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
   }
 
   Future<void> _fetchListings() async {
-    setState(() => _isLoading = true);
+    if (mounted) setState(() => _isLoading = true);
     final results = await _recruiterService.getRecruiterListings();
+    if (!mounted) return;
     setState(() {
       _listings = results;
       _isLoading = false;
@@ -36,18 +39,15 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
   }
 
   Future<void> _publishListing(String listingId) async {
+    setState(() => _publishingId = listingId);
     final success = await _recruiterService.publishCompanyListing(listingId);
-    if (mounted) {
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Company listing published!'), backgroundColor: AppColors.success),
-        );
-        _fetchListings();
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not publish listing.'), backgroundColor: AppColors.error),
-        );
-      }
+    if (!mounted) return;
+    setState(() => _publishingId = null);
+    if (success) {
+      AppToast.show(context, 'Company listing published!', isSuccess: true);
+      _fetchListings();
+    } else {
+      AppToast.show(context, 'Could not publish listing.', isError: true);
     }
   }
 
@@ -126,9 +126,12 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: _fetchListings,
-        child: _isLoading
-            ? ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        child: AppAnimatedSwitcher(
+          duration: AppMotion.quick,
+          child: _isLoading
+              ? ListView.builder(
+                  key: const ValueKey('listings-loading'),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 itemCount: 4,
                 itemBuilder: (_, index) => const Padding(
                   padding: EdgeInsets.only(bottom: 12),
@@ -137,6 +140,7 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
               )
             : _listings.isEmpty
                 ? Center(
+                    key: const ValueKey('listings-empty'),
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Column(
@@ -165,6 +169,7 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                     ),
                   )
                 : ListView.separated(
+                    key: const ValueKey('listings-list'),
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                     itemCount: _listings.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -332,28 +337,46 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                                         ),
                                       ),
                                     ),
-                                    if (!isPublished) ...[
-                                      const SizedBox(width: 8),
-                                      ElevatedButton.icon(
-                                        onPressed: () => _publishListing((item['listing_id'] ?? item['drive_id']).toString()),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.success,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                      if (!isPublished) ...[
+                                        const SizedBox(width: 8),
+                                        Builder(
+                                          builder: (_) {
+                                            final id = (item['listing_id'] ?? item['drive_id']).toString();
+                                            final isPub = _publishingId == id;
+                                            return AppScaleOnTap(
+                                              enableHaptics: true,
+                                              onTap: isPub ? null : () => _publishListing(id),
+                                              child: ElevatedButton.icon(
+                                                onPressed: isPub ? null : () => _publishListing(id),
+                                                style: ElevatedButton.styleFrom(
+                                                  minimumSize: const Size(86, 44),
+                                                  backgroundColor: AppColors.success,
+                                                  foregroundColor: Colors.white,
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                ),
+                                                icon: isPub
+                                                    ? const SizedBox.shrink()
+                                                    : const Icon(Icons.send_rounded, size: 14),
+                                                label: AppLoadingSwitcher(
+                                                  isLoading: isPub,
+                                                  spinnerSize: 16,
+                                                  child: const Text('Publish', style: TextStyle(fontSize: 12)),
+                                                ),
+                                              ),
+                                            );
+                                          },
                                         ),
-                                        icon: const Icon(Icons.send_rounded, size: 14),
-                                        label: const Text('Publish', style: TextStyle(fontSize: 12)),
-                                      ),
+                                      ],
                                     ],
-                                  ],
-                                ),
-                              ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        );
+                      },
+                    ),
+        ),
       ),
     );
   }

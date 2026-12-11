@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../services/drive_service.dart';
@@ -29,7 +30,24 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     super.initState();
     ApplicationVisibilityState.instance.addListener(_onApplicationRecorded);
     _pagingController = PagingController<Map<String, dynamic>>(
-      fetchPage: (page, limit) => _driveService.getMyApplicationsPaginated(page: page, limit: limit),
+      fetchPage: (page, limit) async {
+        final res = await _driveService.getMyApplicationsPaginated(page: page, limit: limit);
+        final offersOnly = res.items.where((item) {
+          final st = item['status'] as Map? ?? {};
+          final outcome = (st['final_outcome'] ?? 'in_progress').toString().toLowerCase();
+          return outcome == 'selected' ||
+              outcome == 'offered' ||
+              outcome == 'hired' ||
+              outcome == 'accepted';
+        }).toList();
+        return PaginatedResponse<Map<String, dynamic>>(
+          items: offersOnly,
+          page: res.page,
+          limit: res.limit,
+          totalCount: offersOnly.length,
+          hasMore: res.hasMore,
+        );
+      },
     );
   }
 
@@ -117,17 +135,6 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
           final st = Map<String, dynamic>.from(item['status'] as Map? ?? {});
 
           final finalOutcome = (st['final_outcome'] ?? 'in_progress').toString().toLowerCase();
-
-          // Only render items where outcome is selected / offered / hired / accepted
-          final isOffer = finalOutcome == 'selected' ||
-              finalOutcome == 'offered' ||
-              finalOutcome == 'hired' ||
-              finalOutcome == 'accepted';
-
-          if (!isOffer) {
-            return const SizedBox.shrink();
-          }
-
           final companyName = drive['company_name'] ?? 'Company';
           final driveTitle = drive['drive_title'] ?? drive['interview_job'] ?? 'Placement Position';
           final driveId = (drive['drive_id'] ?? drive['listing_id'] ?? '').toString();
@@ -135,24 +142,22 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
           final ctcMax = drive['ctc_max'] ?? 12.0;
           final empType = (drive['employment_type'] ?? 'full_time').toString().replaceAll('_', ' ').toUpperCase();
 
-          return Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: const BorderSide(
-                color: AppColors.success,
-                width: 1.5,
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () {
-                if (driveId.isNotEmpty) {
-                  _openOfferDetails(item, drive, st);
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(16),
+          return RepaintBoundary(
+            child: AppScaleOnTap(
+              enableHaptics: true,
+              pressedScale: 0.98,
+              onTap: driveId.isNotEmpty ? () => _openOfferDetails(item, drive, st) : null,
+              child: Card(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(
+                    color: AppColors.success,
+                    width: 1.5,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
                 child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -254,6 +259,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                   // Action Button
                   SizedBox(
                     width: double.infinity,
+                    height: 44,
                     child: ElevatedButton.icon(
                       onPressed: () {
                         if (driveId.isNotEmpty) {
@@ -265,7 +271,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.success,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        minimumSize: const Size(0, 44),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -273,6 +279,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),

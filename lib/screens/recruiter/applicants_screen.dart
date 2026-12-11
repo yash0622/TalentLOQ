@@ -297,7 +297,7 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                     _buildDetailRow(
                       Icons.verified_user_outlined,
                       'Eligibility Gate',
-                      meetsCgpa ? '✔ Eligible' : '✖ Below Cutoff',
+                      meetsCgpa ? 'Eligible' : 'Below Cutoff',
                       isDark,
                       textColor: meetsCgpa ? AppColors.success : AppColors.warning,
                     ),
@@ -356,8 +356,14 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                         Navigator.pop(sheetCtx);
                         _openResumeViewer(context, app);
                       },
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                       icon: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.error, size: 18),
-                      label: const Text('View Resume'),
+                      label: const Text('Resume', maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -374,8 +380,14 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                           ),
                         );
                       },
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                       icon: const Icon(Icons.how_to_reg_rounded, size: 18),
-                      label: const Text('Record Round'),
+                      label: const Text('Record Round', maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                 ],
@@ -383,6 +395,7 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
+                height: 44,
                 child: OutlinedButton.icon(
                   onPressed: () {
                     Navigator.pop(sheetCtx);
@@ -404,12 +417,15 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                   },
                   icon: const Icon(Icons.workspace_premium_rounded, color: AppColors.success, size: 18),
                   label: const Text(
-                    'Setup Placement Offer Package',
+                    'Setup Offer Package',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.success),
                   ),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.success, width: 1.5),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    minimumSize: const Size(0, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
@@ -679,7 +695,7 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        meetsCgpa ? '✔ Eligible' : '✖ Below Cutoff',
+                                        meetsCgpa ? 'Eligible' : 'Below Cutoff',
                                         style: TextStyle(
                                           color: meetsCgpa ? AppColors.success : AppColors.warning,
                                           fontWeight: FontWeight.bold,

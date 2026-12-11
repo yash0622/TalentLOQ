@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
@@ -201,6 +202,7 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
   Future<void> _startNewConversation() async {
     List<dynamic> realDrives = [];
     bool isLoading = true;
+    bool fetchTriggered = false;
 
     AppRoute.showBottomSheet(
       context: context,
@@ -211,7 +213,8 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
             final theme = Theme.of(context);
             final isDark = theme.brightness == Brightness.dark;
 
-            if (isLoading) {
+            if (!fetchTriggered) {
+              fetchTriggered = true;
               _driveService.getPublishedDrives().then((drives) {
                 if (bottomSheetCtx.mounted) {
                   setModalState(() {
@@ -223,7 +226,7 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
             }
 
             return Container(
-              height: MediaQuery.of(context).size.height * 0.70,
+              height: MediaQuery.sizeOf(context).height * 0.70,
               decoration: BoxDecoration(
                 color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
@@ -350,7 +353,7 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
     final nameController = TextEditingController();
     final roleController = TextEditingController(text: 'Hiring Representative');
 
-    showDialog(
+    AppRoute.showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Start New Conversation'),
@@ -425,7 +428,7 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
   }
 
   Future<void> _showClearAiChatDialog(Conversation conv) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
@@ -495,13 +498,7 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
       });
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('TalentLOQ Assistant history deleted'),
-            duration: Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        AppToast.show(context, 'TalentLOQ Assistant history deleted', duration: AppMotion.snackMedium);
       }
     }
   }
@@ -581,25 +578,28 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Container(
-                  height: 46,
-                  width: 46,
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: (isDark ? AppColors.darkPrimary : AppColors.lightPrimary).withValues(alpha: 0.3),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: IconButton(
-                    tooltip: 'New Chat',
-                    padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 24),
-                    onPressed: _startNewConversation,
+                AppScaleOnTap(
+                  enableHaptics: true,
+                  child: Container(
+                    height: 48,
+                    width: 48,
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: (isDark ? AppColors.darkPrimary : AppColors.lightPrimary).withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: IconButton(
+                      tooltip: 'New Chat',
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 24),
+                      onPressed: _startNewConversation,
+                    ),
                   ),
                 ),
               ],

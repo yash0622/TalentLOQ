@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
@@ -37,6 +38,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
 
   String _searchQuery = '';
   late String _filterMode;
+  Timer? _searchDebounce;
 
   @override
   bool get wantKeepAlive => true;
@@ -81,6 +83,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _pagingController.dispose();
     ApplicationVisibilityState.instance.removeListener(_onApplicationRecorded);
@@ -88,8 +91,13 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
   }
 
   void _onSearchChanged() {
-    setState(() {
-      _searchQuery = _searchController.text.trim().toLowerCase();
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(AppMotion.searchDebounce, () {
+      if (!mounted) return;
+      final next = _searchController.text.trim().toLowerCase();
+      if (next != _searchQuery) {
+        setState(() => _searchQuery = next);
+      }
     });
   }
 
@@ -192,39 +200,43 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
                   final isEligible = item['is_eligible'] ?? true;
                   final snippet = item['description'] ?? '';
 
-                  return AppScaleOnTap(
-                    enableHaptics: true,
-                    pressedScale: 0.98,
-                    onTap: () => _openDetail(item),
-                    child: Card(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                  return RepaintBoundary(
+                    child: AppScaleOnTap(
+                      enableHaptics: true,
+                      pressedScale: 0.98,
+                      onTap: () => _openDetail(item),
+                      child: Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                          ),
                         ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Hero(
-                                  tag: 'drive-logo-${(item['listing_id'] ?? item['drive_id'] ?? companyName).toString()}',
-                                  child: Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryLightBg,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Icon(
-                                      Icons.business_rounded,
-                                      color: AppColors.lightPrimary,
-                                      size: 22,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  HeroMode(
+                                    enabled: !AppMotion.reduceMotion(context),
+                                    child: Hero(
+                                      tag: 'drive-logo-${(item['listing_id'] ?? item['drive_id'] ?? companyName).toString()}',
+                                      child: Container(
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primaryLightBg,
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: const Icon(
+                                          Icons.business_rounded,
+                                          color: AppColors.lightPrimary,
+                                          size: 22,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
@@ -262,7 +274,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    isEligible ? '✔ Eligible' : '⚠ Not Eligible',
+                                    isEligible ? 'Eligible' : 'Not Eligible',
                                     style: TextStyle(
                                       color: isEligible ? AppColors.success : AppColors.warning,
                                       fontWeight: FontWeight.bold,
@@ -377,6 +389,7 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
                         ),
                       ),
                     ),
+                  ),
                   );
                 },
               ),

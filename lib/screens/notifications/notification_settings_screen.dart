@@ -48,13 +48,87 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
     });
   }
 
+  Widget _buildPreferenceTile({
+    required ThemeData theme,
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 68),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
+                        height: 1.3,
+                        color: theme.hintColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Switch.adaptive(
+                value: value,
+                onChanged: onChanged,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final rowDivider = Divider(
+      height: 1,
+      indent: 64,
+      endIndent: 14,
+      color: theme.dividerColor.withValues(alpha: 0.18),
+    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notification Preferences', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
       ),
       body: AppAnimatedSwitcher(
         duration: AppMotion.normal,
@@ -76,71 +150,83 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
             : ListView(
                 key: const ValueKey('content'),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'Control the notifications you receive on your device. In-app inbox will continue to log all relevant updates.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Choose which push alerts you get. All updates still show in your inbox.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: theme.hintColor,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2)),
+                  Card(
+                    elevation: 0,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2)),
+                    ),
+                    child: Column(
+                      children: [
+                        _buildPreferenceTile(
+                          theme: theme,
+                          icon: Icons.business_center_rounded,
+                          color: AppColors.lightPrimary,
+                          title: 'Drive Alerts',
+                          subtitle: 'New drives and deadline reminders',
+                          value: _driveAlerts,
+                          onChanged: (val) {
+                            setState(() => _driveAlerts = val);
+                            _savePreferences();
+                          },
+                        ),
+                        rowDivider,
+                        _buildPreferenceTile(
+                          theme: theme,
+                          icon: Icons.how_to_reg_rounded,
+                          color: Colors.blue,
+                          title: 'Round Updates',
+                          subtitle: 'When you advance or get shortlisted',
+                          value: _roundResults,
+                          onChanged: (val) {
+                            setState(() => _roundResults = val);
+                            _savePreferences();
+                          },
+                        ),
+                        rowDivider,
+                        _buildPreferenceTile(
+                          theme: theme,
+                          icon: Icons.verified_rounded,
+                          color: Colors.green,
+                          title: 'Job Offers',
+                          subtitle: 'New job and internship offers',
+                          value: _offers,
+                          onChanged: (val) {
+                            setState(() => _offers = val);
+                            _savePreferences();
+                          },
+                        ),
+                        rowDivider,
+                        _buildPreferenceTile(
+                          theme: theme,
+                          icon: Icons.chat_bubble_outline_rounded,
+                          color: Colors.purple,
+                          title: 'Messages',
+                          subtitle: 'New chats from recruiters',
+                          value: _chatMessages,
+                          onChanged: (val) {
+                            setState(() => _chatMessages = val);
+                            _savePreferences();
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        title: const Text('Placement Drive Alerts', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('New drive announcements and 24h/2h deadline reminders'),
-                        secondary: const Icon(Icons.business_center_rounded, color: AppColors.lightPrimary),
-                        value: _driveAlerts,
-                        onChanged: (val) {
-                          setState(() => _driveAlerts = val);
-                          _savePreferences();
-                        },
-                      ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        title: const Text('Round Results & Progress', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Outcome alerts when you advance or get shortlisted'),
-                        secondary: const Icon(Icons.how_to_reg_rounded, color: Colors.blue),
-                        value: _roundResults,
-                        onChanged: (val) {
-                          setState(() => _roundResults = val);
-                          _savePreferences();
-                        },
-                      ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        title: const Text('Placement Offers', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Official job and internship offer announcements'),
-                        secondary: const Icon(Icons.verified_rounded, color: Colors.green),
-                        value: _offers,
-                        onChanged: (val) {
-                          setState(() => _offers = val);
-                          _savePreferences();
-                        },
-                      ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        title: const Text('Chat & Direct Messages', style: TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Alerts for new messages from recruiters and coordinators'),
-                        secondary: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.purple),
-                        value: _chatMessages,
-                        onChanged: (val) {
-                          setState(() => _chatMessages = val);
-                          _savePreferences();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
       ),
     );
   }

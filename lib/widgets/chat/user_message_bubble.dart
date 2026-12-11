@@ -156,7 +156,9 @@ class _UserMessageBubbleState extends State<UserMessageBubble>
                     padding: ChatTheme.userBubblePadding,
                     child: SelectableText(
                       widget.text,
-                      style: chatTheme.userTextStyle,
+                      style: chatTheme.userTextStyle.copyWith(
+                        color: chatTheme.userBubbleText,
+                      ),
                       contextMenuBuilder: (ctx, editableTextState) {
                         final items = <ContextMenuButtonItem>[
                           ...editableTextState.contextMenuButtonItems,

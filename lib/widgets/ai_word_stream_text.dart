@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../core/motion/app_motion.dart';
 
 /// Progressive word-by-word streaming typewriter text widget with a minimal pulsing cursor.
 class AiWordStreamText extends StatefulWidget {
@@ -13,7 +14,7 @@ class AiWordStreamText extends StatefulWidget {
     super.key,
     required this.fullText,
     this.style,
-    this.wordDuration = const Duration(milliseconds: 22),
+    this.wordDuration = AppMotion.wordTick,
     this.onWordEmitted,
     this.onComplete,
   });
@@ -23,17 +24,27 @@ class AiWordStreamText extends StatefulWidget {
 }
 
 class _AiWordStreamTextState extends State<AiWordStreamText> {
+  static final RegExp _tokenRegex = RegExp(r'(\S+\s*)');
   late List<String> _tokens;
   int _currentTokenIndex = 0;
   Timer? _timer;
   bool _isFinished = false;
+  bool _started = false;
 
   @override
   void initState() {
     super.initState();
     _tokens = _tokenize(widget.fullText);
-    if (_tokens.isEmpty) {
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (_tokens.isEmpty || AppMotion.reduceMotion(context)) {
       _isFinished = true;
+      _currentTokenIndex = _tokens.length;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         widget.onComplete?.call();
       });
@@ -43,8 +54,7 @@ class _AiWordStreamTextState extends State<AiWordStreamText> {
   }
 
   List<String> _tokenize(String text) {
-    final pattern = RegExp(r'(\S+\s*)');
-    final matches = pattern.allMatches(text);
+    final matches = _tokenRegex.allMatches(text);
     final result = matches.map((m) => m.group(0) ?? '').toList();
     return result.isNotEmpty ? result : [text];
   }

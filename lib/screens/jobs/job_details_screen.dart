@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
 
@@ -221,17 +222,20 @@ class JobDetailsScreen extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: ElevatedButton(
-                      onPressed: onApplySuccess,
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        minimumSize: const Size.fromHeight(42),
-                      ),
-                      child: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          'Apply Now with TalentLOQ Profile',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    child: AppScaleOnTap(
+                      enableHaptics: true,
+                      child: ElevatedButton(
+                        onPressed: onApplySuccess,
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Apply Now with TalentLOQ Profile',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                          ),
                         ),
                       ),
                     ),

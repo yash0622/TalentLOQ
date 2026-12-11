@@ -5,6 +5,7 @@ import '../../services/recruiter_service.dart';
 import '../../theme/app_colors.dart';
 import '../../utils/document_viewer_helper.dart';
 import '../../widgets/app_avatar.dart';
+import '../../widgets/skeleton_widgets.dart';
 
 class TalentComparisonScreen extends StatefulWidget {
   final String driveId;
@@ -128,37 +129,41 @@ class _TalentComparisonScreenState extends State<TalentComparisonScreen> {
           ),
         ],
       ),
-      body: _isLoading
-          ? const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 14),
-                  Text(
-                    'Analyzing candidates across Skills, Deployment & Internships...',
-                    style: TextStyle(fontSize: 13, color: AppColors.lightTextSecondary),
-                  ),
-                ],
-              ),
-            )
-          : _errorMessage.isNotEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.warning),
-                      const SizedBox(height: 12),
-                      Text(_errorMessage, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 10),
-                      ElevatedButton(
-                        onPressed: _fetchComparison,
-                        child: const Text('Try Again'),
-                      ),
-                    ],
-                  ),
-                )
-              : Column(
+      body: AppAnimatedSwitcher(
+        duration: AppMotion.quick,
+        child: _isLoading
+            ? ListView.separated(
+                key: const ValueKey('compare-loading'),
+                padding: const EdgeInsets.all(16),
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: 4,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (_, _) => const DriveCardSkeleton(),
+              )
+            : _errorMessage.isNotEmpty
+                ? Center(
+                    key: const ValueKey('compare-error'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.warning),
+                        const SizedBox(height: 12),
+                        Text(_errorMessage, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 10),
+                        AppScaleOnTap(
+                          enableHaptics: true,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(minimumSize: const Size(120, 44)),
+                            onPressed: _fetchComparison,
+                            child: const Text('Try Again'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : KeyedSubtree(
+                    key: const ValueKey('compare-content'),
+                    child: Column(
                   children: [
                     // Header Scoring Explanation Card
                     Container(
@@ -459,13 +464,16 @@ class _TalentComparisonScreenState extends State<TalentComparisonScreen> {
                                         // Action Row: View Resume
                                         Align(
                                           alignment: Alignment.centerRight,
-                                          child: OutlinedButton.icon(
-                                            onPressed: () => _viewResume(cand),
-                                            icon: const Icon(Icons.picture_as_pdf_rounded, size: 14, color: AppColors.error),
-                                            label: const Text('View Resume', style: TextStyle(fontSize: 11.5)),
-                                            style: OutlinedButton.styleFrom(
-                                              visualDensity: VisualDensity.compact,
-                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                          child: AppScaleOnTap(
+                                            enableHaptics: true,
+                                            child: OutlinedButton.icon(
+                                              onPressed: () => _viewResume(cand),
+                                              icon: const Icon(Icons.picture_as_pdf_rounded, size: 15, color: AppColors.error),
+                                              label: const Text('View Resume', style: TextStyle(fontSize: 12)),
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(110, 44),
+                                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -478,6 +486,8 @@ class _TalentComparisonScreenState extends State<TalentComparisonScreen> {
                     ),
                   ],
                 ),
+                  ),
+      ),
     );
   }
 

@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/motion/app_motion.dart';
+import '../core/navigation/app_route.dart';
 import '../network/api_client.dart';
 import '../services/token_storage_service.dart';
 import '../theme/app_colors.dart';
@@ -49,7 +51,7 @@ class DocumentViewerHelper {
               Expanded(child: Text('Loading $docTitle...')),
             ],
           ),
-          duration: const Duration(milliseconds: 1400),
+          duration: AppMotion.snackShort,
         ),
       );
     }
@@ -193,9 +195,8 @@ class DocumentViewerHelper {
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    showDialog(
+    AppRoute.showDialog(
       context: context,
-      barrierDismissible: true,
       builder: (ctx) {
         return Dialog(
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -306,18 +307,26 @@ class DocumentViewerHelper {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   color: isDark ? const Color(0xFF18181C) : const Color(0xFFF5F5F7),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Pinch or scroll to zoom · Drag to pan',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                      Expanded(
+                        child: Text(
+                          'Pinch to zoom · Drag to pan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        ),
                         icon: const Icon(Icons.download_rounded, size: 15),
-                        label: const Text('Open / Save', style: TextStyle(fontSize: 12)),
+                        label: const Text('Save', style: TextStyle(fontSize: 12)),
                         onPressed: () {
                           final uri = Uri.tryParse(externalUrl);
                           if (uri != null) {

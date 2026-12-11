@@ -96,15 +96,19 @@ class NotificationService {
         sound: true,
       );
 
-      // 6. Retrieve and register FCM Device Token
-      await _fetchAndSyncToken();
-
-      // Listen for token updates
-      FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
-        debugPrint('[FCM] Token refreshed: $newToken');
+      // 6. Listen for token registration/refresh before triggering registration
+      FirebaseMessaging.instance.onRegistered.listen((newToken) async {
+        if (newToken == _fcmToken) return;
+        debugPrint('[FCM] Token registered/refreshed: $newToken');
         _fcmToken = newToken;
-        _authService.registerDeviceToken(newToken);
+        final accessToken = await _tokenStorage.getAccessToken();
+        if (accessToken != null && accessToken.isNotEmpty) {
+          await _authService.registerDeviceToken(newToken);
+        }
       });
+
+      // Retrieve and register FCM Device Token
+      await _fetchAndSyncToken();
 
       // 7. Foreground Message Listener
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
@@ -149,18 +153,15 @@ class NotificationService {
     return settings;
   }
 
-  /// Fetches FCM token and syncs it with the backend database.
+  /// Triggers FCM registration so [onRegistered] delivers and syncs the token asynchronously.
   Future<String?> _fetchAndSyncToken() async {
     try {
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        _fcmToken = token;
-        debugPrint('[FCM] Device Token: $token');
-        await _authService.registerDeviceToken(token);
-      }
-      return token;
+      await FirebaseMessaging.instance
+          .register()
+          .timeout(const Duration(seconds: 4));
+      return _fcmToken;
     } catch (e) {
-      debugPrint('[FCM] Error fetching token: $e');
+      debugPrint('[FCM] Error registering token: $e');
       return null;
     }
   }
@@ -179,7 +180,7 @@ class NotificationService {
     try {
       _fcmToken = null;
       await FirebaseMessaging.instance
-          .deleteToken()
+          .unregister()
           .timeout(const Duration(seconds: 2));
     } catch (e) {
       debugPrint('[FCM] Error during logout token revocation: $e');

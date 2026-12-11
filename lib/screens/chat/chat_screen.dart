@@ -23,6 +23,8 @@ class ChatScreen extends StatefulWidget {
   final Future<ChatMessage?> Function(String prompt) onSendMessage;
   final ValueChanged<ChatMessage>? onUserMessageAdded;
   final ValueChanged<ChatMessage>? onAssistantMessageCommitted;
+  final void Function(ChatMessage message, MessageFeedback feedback)?
+      onMessageFeedback;
   final String Function(String raw)? textPreprocessor;
   final Widget? Function(BuildContext context, ChatMessage message)?
       extraContentBuilder;
@@ -41,6 +43,7 @@ class ChatScreen extends StatefulWidget {
     this.hintText = 'Reply to assistant...',
     this.onUserMessageAdded,
     this.onAssistantMessageCommitted,
+    this.onMessageFeedback,
     this.textPreprocessor,
     this.extraContentBuilder,
     this.onAttach,
@@ -265,7 +268,12 @@ class ChatScreenState extends State<ChatScreen> {
                   );
                   _inputFocusNode.requestFocus();
                 },
-                onRetry: (value) => _submitPrompt(value),
+                onRetry: (value) {
+                  final lastMatches = widget.messages.isNotEmpty &&
+                      widget.messages.last.isMe &&
+                      widget.messages.last.text == value;
+                  _submitPrompt(value, appendUserBubble: !lastMatches);
+                },
               );
             }
 
@@ -282,6 +290,9 @@ class ChatScreenState extends State<ChatScreen> {
               extraContent: extra,
               onRegenerate: retryPrompt != null
                   ? () => _submitPrompt(retryPrompt, appendUserBubble: false)
+                  : null,
+              onFeedbackChanged: widget.onMessageFeedback != null
+                  ? (fb) => widget.onMessageFeedback!(msg, fb)
                   : null,
             );
           },

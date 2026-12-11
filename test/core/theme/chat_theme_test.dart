@@ -16,11 +16,12 @@ void main() {
 
       expect(lightExt, isNotNull);
       expect(darkExt, isNotNull);
-      expect(lightExt!.background, const Color(0xFFFAF9F5));
-      expect(lightExt.userBubble, const Color(0xFFF0EEE6));
+      expect(lightExt!.background, const Color(0xFFFFFFFF));
+      expect(lightExt.userBubble, const Color(0xFF111111));
+      expect(lightExt.userBubbleText, const Color(0xFFFFFFFF));
       expect(darkExt!.background, const Color(0xFF262624));
-      expect(darkExt.userBubble, const Color(0xFF3A3A37));
-      expect(lightExt.accent, const Color(0xFFD97757));
+      expect(darkExt.userBubble, const Color(0xFF111111));
+      expect(lightExt.accent, const Color(0xFF00A884));
       expect(lightExt.disabledAccent.a, closeTo(0.40, 0.01));
       expect(lightExt.assistantTextStyle.fontFamily, 'Newsreader');
       expect(lightExt.assistantTextStyle.height, 1.6);

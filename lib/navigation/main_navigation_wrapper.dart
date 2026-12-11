@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/services.dart';
-import 'package:flutter_native_splash/flutter_native_splash.dart';
 import '../core/motion/app_motion.dart';
 import '../core/navigation/app_route.dart';
 import '../network/api_client.dart';
@@ -37,6 +35,8 @@ import '../services/notification_service.dart';
 import '../screens/notifications/notification_inbox_screen.dart';
 import '../screens/notifications/notification_settings_screen.dart';
 import '../widgets/notification_bell_icon.dart';
+import '../widgets/sliding_bottom_dock.dart';
+import '../widgets/sliding_tab_view.dart';
 
 class MainNavigationWrapper extends StatefulWidget {
   final ThemeMode themeMode;
@@ -57,6 +57,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
   bool _isCheckingAuth = true;
   bool _isRecruiterMode = false; // false: Student, true: Recruiter
   int _currentTab = 0;
+  final ValueNotifier<double?> _swipeTabProgress = ValueNotifier<double?>(null);
 
   // Active detail view overlays
   Job? _selectedJob;
@@ -88,6 +89,20 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
     _checkAuthStatus();
   }
 
+  @override
+  void dispose() {
+    _swipeTabProgress.dispose();
+    super.dispose();
+  }
+
+  void _selectTab(int nextIndex) {
+    _swipeTabProgress.value = null;
+    if (!mounted) return;
+    setState(() {
+      _currentTab = nextIndex;
+    });
+  }
+
   Future<void> _checkAuthStatus() async {
     try {
       // Immediate, lean auth-check with fallback timeout
@@ -100,29 +115,22 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
           _isCheckingAuth = false;
         });
       }
-      // Ensure native splash is permanently dismissed
-      try {
-        FlutterNativeSplash.remove();
-      } catch (_) {}
     }
   }
 
   Future<void> _resolveAuth() async {
     try {
-      final isLoggedIn = await _tokenStorage.getIsLoggedIn();
-      final accessToken = await _tokenStorage.getAccessToken();
-      final refreshToken = await _tokenStorage.getRefreshToken();
+      final session = await _tokenStorage.getSessionSnapshot();
+      final accessToken = session.accessToken;
       final role =
           (accessToken != null
               ? JwtDecoderUtil.getRoleFromToken(accessToken)
               : null) ??
-          await _tokenStorage.getUserRole() ??
+          session.role ??
           'student';
 
       // If user has previously logged in or has valid tokens, KEEP THEM LOGGED IN!
-      if (isLoggedIn ||
-          (accessToken != null && accessToken.isNotEmpty) ||
-          (refreshToken != null && refreshToken.isNotEmpty)) {
+      if (session.isLoggedIn) {
         if (accessToken == null || JwtDecoderUtil.isTokenExpired(accessToken)) {
           ApiClient.instance.attemptSilentRefresh().catchError((_) => false);
         }
@@ -157,12 +165,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
     });
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Logged out successfully'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      AppToast.show(context, 'Logged out successfully', duration: AppMotion.snackMedium);
     }
 
     // 2. Update local storage immediately
@@ -233,15 +236,9 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
     // 4. At root dashboard: require double back-press within 2 seconds to exit
     final now = DateTime.now();
     if (_lastBackPressTime == null ||
-        now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+        now.difference(_lastBackPressTime!) > AppMotion.snackMedium) {
       _lastBackPressTime = now;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Press back again to exit TalentLOQ'),
-          duration: Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      AppToast.show(context, 'Press back again to exit TalentLOQ', duration: AppMotion.snackMedium);
     } else {
       SystemNavigator.pop();
     }
@@ -251,61 +248,63 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    // 0. While checking auth, render clean branded splash indicator
+    final Widget content;
+
+    // 0. While checking auth, render smooth non-jarring bootstrap splash
     if (_isCheckingAuth) {
       final isDark = widget.themeMode == ThemeMode.dark;
-      return Scaffold(
-        backgroundColor: isDark ? const Color(0xFF13121B) : Colors.white,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      content = KeyedSubtree(
+        key: const ValueKey('auth_bootstrap_splash'),
+        child: Scaffold(
+          backgroundColor: isDark ? const Color(0xFF13121B) : Colors.white,
+          body: Stack(
             children: [
-              Image.asset(
-                'assets/logo/talentloq_icon_only.png',
-                width: 72,
-                height: 72,
-                errorBuilder: (context, error, stackTrace) => const Icon(Icons.school_rounded, size: 56, color: AppColors.lightPrimary),
+              const SafeArea(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: AppTopProgressBar(visible: true),
+                ),
               ),
-              const SizedBox(height: 24),
-              const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: AppColors.lightPrimary,
+              Center(
+                child: AppFadeSlideIn(
+                  duration: AppMotion.quick,
+                  child: Image.asset(
+                    'assets/logo/talentloq_icon_only.png',
+                    width: 72,
+                    height: 72,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const Icon(Icons.school_rounded, size: 56, color: AppColors.lightPrimary),
+                  ),
                 ),
               ),
             ],
           ),
         ),
       );
-    }
-
-    // 1. If not logged in, show Onboarding Screen (Login / Register) FIRST
-    if (!_isLoggedIn) {
-      return OnboardingScreen(
-        onLoginComplete: () async {
-          await _tokenStorage.saveIsLoggedIn(true);
-          final accessToken = await _tokenStorage.getAccessToken();
-          final tokenRole = accessToken != null
-              ? JwtDecoderUtil.getRoleFromToken(accessToken)
-              : null;
-          final role = tokenRole ?? await _tokenStorage.getUserRole() ?? 'student';
-          if (mounted) {
-            setState(() {
-              _isRecruiterMode = role == 'recruiter' || role == 'admin';
-              _isLoggedIn = true;
-            });
-          }
-          NotificationService.instance.syncTokenWithBackend();
-        },
+    } else if (!_isLoggedIn) {
+      // 1. Unauthenticated onboarding screen inside AppAnimatedSwitcher (no abrupt flash)
+      content = KeyedSubtree(
+        key: const ValueKey('auth_onboarding'),
+        child: OnboardingScreen(
+          onLoginComplete: () async {
+            await _tokenStorage.saveIsLoggedIn(true);
+            final accessToken = await _tokenStorage.getAccessToken();
+            final tokenRole = accessToken != null
+                ? JwtDecoderUtil.getRoleFromToken(accessToken)
+                : null;
+            final role = tokenRole ?? await _tokenStorage.getUserRole() ?? 'student';
+            if (mounted) {
+              setState(() {
+                _isRecruiterMode = role == 'recruiter' || role == 'admin';
+                _isLoggedIn = true;
+                _currentTab = 0;
+              });
+            }
+            NotificationService.instance.syncTokenWithBackend();
+          },
+        ),
       );
-    }
-
-    Widget content;
-
-    // 2. Sub-screen Overlays (KeyedSubtree preserves smooth AppAnimatedSwitcher transitions)
-    if (_showApplicationSuccess && _selectedJob != null) {
+    } else if (_showApplicationSuccess && _selectedJob != null) {
       content = KeyedSubtree(
         key: const ValueKey('overlay_application_success'),
         child: ApplicationSuccessScreen(
@@ -607,16 +606,16 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
   Widget _buildFloatingBottomDock(BuildContext context, bool isDark) {
     final navItems = _isRecruiterMode
         ? const [
-            (icon: Icons.business_center_outlined, activeIcon: Icons.business_center_rounded, label: 'Portal'),
-            (icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard_rounded, label: 'Dashboard'),
-            (icon: Icons.chat_bubble_outline_rounded, activeIcon: Icons.chat_bubble_rounded, label: 'Messages'),
-            (icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month_rounded, label: 'Schedule'),
+            DockTabItem(icon: Icons.business_center_outlined, activeIcon: Icons.business_center_rounded, label: 'Portal'),
+            DockTabItem(icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard_rounded, label: 'Dashboard'),
+            DockTabItem(icon: Icons.chat_bubble_outline_rounded, activeIcon: Icons.chat_bubble_rounded, label: 'Messages'),
+            DockTabItem(icon: Icons.calendar_month_outlined, activeIcon: Icons.calendar_month_rounded, label: 'Schedule'),
           ]
         : const [
-            (icon: Icons.space_dashboard_outlined, activeIcon: Icons.space_dashboard_rounded, label: 'Dashboard'),
-            (icon: Icons.list_alt_outlined, activeIcon: Icons.list_alt_rounded, label: 'Jobs'),
-            (icon: Icons.chat_bubble_outline_rounded, activeIcon: Icons.chat_bubble_rounded, label: 'Messages'),
-            (icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
+            DockTabItem(icon: Icons.space_dashboard_outlined, activeIcon: Icons.space_dashboard_rounded, label: 'Dashboard'),
+            DockTabItem(icon: Icons.list_alt_outlined, activeIcon: Icons.list_alt_rounded, label: 'Jobs'),
+            DockTabItem(icon: Icons.chat_bubble_outline_rounded, activeIcon: Icons.chat_bubble_rounded, label: 'Messages'),
+            DockTabItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
           ];
 
     final primaryColor = _isRecruiterMode ? AppColors.warning : AppColors.lightPrimary;
@@ -625,149 +624,95 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
         : (isDark ? const Color(0x354F46E5) : const Color(0xFFEEF2FF));
     final inactiveColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    return RepaintBoundary(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xF0181726)
-                : Colors.white.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.12)
-                  : const Color(0xFFE2E8F0),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-                spreadRadius: 0,
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: List.generate(navItems.length, (index) {
-              final isSelected = (_currentTab < navItems.length ? _currentTab : 0) == index;
-              final item = navItems[index];
-
-              return Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: isSelected,
-                  label: '${item.label} tab',
-                  child: AppScaleOnTap(
-                    enableHaptics: true,
-                    pressedScale: 0.96,
-                    onTap: () => setState(() => _currentTab = index),
-                    child: AnimatedContainer(
-                      duration: AppMotion.duration(context, AppMotion.fast),
-                      curve: AppMotion.standard,
-                      decoration: BoxDecoration(
-                        color: isSelected ? activePillBg : Colors.transparent,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            isSelected ? item.activeIcon : item.icon,
-                            size: 22,
-                            color: isSelected ? primaryColor : inactiveColor,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                              color: isSelected ? primaryColor : inactiveColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
-      ),
-      ),
+    return SlidingBottomDock(
+      items: navItems,
+      currentIndex: _currentTab,
+      onSelect: _selectTab,
+      primaryColor: primaryColor,
+      activePillBg: activePillBg,
+      inactiveColor: inactiveColor,
+      isDark: isDark,
+      swipeProgressListenable: _swipeTabProgress,
     );
   }
 
   Widget _buildCurrentTabBody() {
+    final idx = _currentTab.clamp(0, 3);
     if (_isRecruiterMode) {
-      final idx = _currentTab.clamp(0, 3);
-      return IndexedStack(
+      return SlidingTabView(
         key: const ValueKey('recruiter_tabs'),
-        index: idx,
-        children: [
-          CompanyPortalScreen(
-            key: const PageStorageKey('recruiter_portal_tab'),
-            onSelectCandidate: (cand) =>
-                setState(() => _selectedCandidate = cand),
-            onScheduleInterview: () =>
-                setState(() => _showInterviewScheduler = true),
-          ),
-          RecruiterDashboardScreen(
-            key: const PageStorageKey('recruiter_dashboard_tab'),
-            onOpenDrawer: () => _scaffoldKey.currentState?.openEndDrawer(),
-          ),
-          MessagesListScreen(
-            key: const PageStorageKey('recruiter_messages_tab'),
-            isRecruiter: true,
-            onSelectConversation: (conv) =>
-                setState(() => _selectedConversation = conv),
-          ),
-          InterviewSchedulingScreen(
-            key: const PageStorageKey('recruiter_schedule_tab'),
-            showAppBar: false,
-            onBack: () => setState(() => _currentTab = 0),
-            onBookedSuccess: () => setState(() => _currentTab = 0),
-          ),
-        ],
+        currentIndex: idx,
+        tabCount: 4,
+        onIndexChanged: _selectTab,
+        swipeProgressNotifier: _swipeTabProgress,
+        tabBuilder: (ctx, i) {
+          switch (i) {
+            case 0:
+              return CompanyPortalScreen(
+                key: const PageStorageKey('recruiter_portal_tab'),
+                onSelectCandidate: (cand) =>
+                    setState(() => _selectedCandidate = cand),
+                onScheduleInterview: () =>
+                    setState(() => _showInterviewScheduler = true),
+              );
+            case 1:
+              return RecruiterDashboardScreen(
+                key: const PageStorageKey('recruiter_dashboard_tab'),
+                onOpenDrawer: () => _scaffoldKey.currentState?.openEndDrawer(),
+              );
+            case 2:
+              return MessagesListScreen(
+                key: const PageStorageKey('recruiter_messages_tab'),
+                isRecruiter: true,
+                onSelectConversation: (conv) =>
+                    setState(() => _selectedConversation = conv),
+              );
+            default:
+              return InterviewSchedulingScreen(
+                key: const PageStorageKey('recruiter_schedule_tab'),
+                showAppBar: false,
+                onBack: () => _selectTab(0),
+                onBookedSuccess: () => _selectTab(0),
+              );
+          }
+        },
       );
     }
 
-    final idx = _currentTab.clamp(0, 3);
-    return IndexedStack(
+    return SlidingTabView(
       key: const ValueKey('student_tabs'),
-      index: idx,
-      children: [
-        StudentDashboardScreen(
-          key: const PageStorageKey('student_dashboard_tab'),
-          onSelectJob: (job) => setState(() => _selectedJob = job),
-          onViewAllJobs: () => setState(() => _currentTab = 1),
-          onViewMessages: () => setState(() => _currentTab = 2),
-          onViewApplications: () => setState(() => _currentTab = 1),
-          onScheduleInterview: () =>
-              setState(() => _showInterviewScheduler = true),
-        ),
-        const JobsSectionScreen(key: PageStorageKey('student_jobs_tab')),
-        MessagesListScreen(
-          key: const PageStorageKey('student_messages_tab'),
-          isRecruiter: false,
-          onSelectConversation: (conv) =>
-              setState(() => _selectedConversation = conv),
-        ),
-        ProfileApplicationsScreen(
-          key: const PageStorageKey('student_profile_tab'),
-          onSelectJob: (job) => setState(() => _selectedJob = job),
-        ),
-      ],
+      currentIndex: idx,
+      tabCount: 4,
+      onIndexChanged: _selectTab,
+      swipeProgressNotifier: _swipeTabProgress,
+      tabBuilder: (ctx, i) {
+        switch (i) {
+          case 0:
+            return StudentDashboardScreen(
+              key: const PageStorageKey('student_dashboard_tab'),
+              onSelectJob: (job) => setState(() => _selectedJob = job),
+              onViewAllJobs: () => _selectTab(1),
+              onViewMessages: () => _selectTab(2),
+              onViewApplications: () => _selectTab(1),
+              onScheduleInterview: () =>
+                  setState(() => _showInterviewScheduler = true),
+            );
+          case 1:
+            return const JobsSectionScreen(key: PageStorageKey('student_jobs_tab'));
+          case 2:
+            return MessagesListScreen(
+              key: const PageStorageKey('student_messages_tab'),
+              isRecruiter: false,
+              onSelectConversation: (conv) =>
+                  setState(() => _selectedConversation = conv),
+            );
+          default:
+            return ProfileApplicationsScreen(
+              key: const PageStorageKey('student_profile_tab'),
+              onSelectJob: (job) => setState(() => _selectedJob = job),
+            );
+        }
+      },
     );
   }
 
@@ -1275,7 +1220,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final shouldLogout = await showDialog<bool>(
+    final shouldLogout = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: isDark
@@ -1290,17 +1235,24 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
           'Are you sure you want to sign out of your account?',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
+          AppScaleOnTap(
+            child: TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Log Out'),
+          ),
+          AppScaleOnTap(
+            enableHaptics: true,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 44),
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Log Out'),
+            ),
           ),
         ],
       ),

@@ -5,7 +5,7 @@ import re
 import json
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional, Dict, Tuple
+from typing import Optional, Dict, Tuple, TypedDict
 from fastapi import APIRouter, Depends, Query, status, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -45,6 +45,12 @@ class SendMessageRequest(BaseModel):
     recipient_name: Optional[str] = Field(None, description="Display name of recipient")
     text: str = Field(..., min_length=1, max_length=2000, description="Message text content")
     conversation_id: Optional[str] = Field(None, description="Conversation ID if continuing existing thread")
+
+
+class ChatFeedbackRequest(BaseModel):
+    message_id: str = Field(..., min_length=1, max_length=100)
+    conversation_id: str = Field(..., min_length=1, max_length=200)
+    rating: str = Field(..., pattern="^(up|down|none)$")
 
 class ChatMessageResponse(BaseModel):
     message_id: str
@@ -449,25 +455,34 @@ async def delete_conversation_messages(
     return {"status": "ok", "deleted_count": res.deleted_count}
 
 
-@router.post("/messages", status_code=status.HTTP_201_CREATED)
-async def send_chat_message(
-    data: SendMessageRequest,
-    user_payload: dict = Depends(get_current_user),
-):
-    """
-    Send a chat message and persist to database.
-    """
-    user_id = user_payload.get("sub", "")
-    role = user_payload.get("role", "student")
+class _PreparedChatContext(TypedDict):
+    user_id: str
+    conv_id: str
+    is_recruiter_bot: bool
+    is_student_bot: bool
+    is_bot: bool
+    sender_name: str
+    clean_text: str
+    msg_id: str
+    now: datetime
 
-    # 1. Normalize conversation ID & Detect Bot
-    is_recruiter_bot = (
+
+async def _prepare_chat_message(
+    data: SendMessageRequest,
+    user_payload: dict,
+    track_activity: bool = False,
+) -> _PreparedChatContext:
+    """Resolves bot routing, authorizes thread access, sanitizes input, and persists the user message."""
+    user_id = str(user_payload.get("sub") or "")
+    role = str(user_payload.get("role") or "student")
+
+    is_recruiter_bot = bool(
         data.recipient_id in ["recruiter_ai_bot", "recruiter-ai-bot"]
         or data.conversation_id in ["recruiter_ai_bot", "recruiter-ai-bot"]
         or (role == "recruiter" and (data.recipient_id in ["ai_bot", "ai-bot"] or data.conversation_id in ["ai_bot", "ai-bot"]))
         or (data.conversation_id and data.conversation_id.endswith("_recruiter_ai_bot"))
     )
-    is_student_bot = (
+    is_student_bot = bool(
         not is_recruiter_bot and (
             data.recipient_id == "ai_bot"
             or data.conversation_id == "ai_bot"
@@ -501,7 +516,6 @@ async def send_chat_message(
         participants = sorted([user_id, data.recipient_id])
         conv_id = f"conv_{participants[0]}_{participants[1]}"
 
-    # 2. Check participant access only for non-bot conversations
     if not is_bot and role != "admin" and data.conversation_id:
         thread_sample = await chat_messages_collection.find_one({"conversation_id": conv_id})
         if thread_sample:
@@ -515,12 +529,9 @@ async def send_chat_message(
                     detail="You are not a participant in this conversation thread."
                 )
 
-    # Fetch sender profile name
     sender_name = "User"
     if role == "student":
-        student_doc = await students_collection.find_one({"user_id": user_id})
-        if not student_doc:
-            student_doc = await students_collection.find_one({"student_id": user_id})
+        student_doc = await students_collection.find_one({"user_id": user_id}) or await students_collection.find_one({"student_id": user_id})
         if student_doc:
             sender_name = student_doc.get("full_name", "Student")
     else:
@@ -535,7 +546,6 @@ async def send_chat_message(
 
     msg_id = f"msg_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc)
-
     msg_doc = {
         "message_id": msg_id,
         "conversation_id": conv_id,
@@ -546,9 +556,41 @@ async def send_chat_message(
         "text": clean_text,
         "created_at": now,
     }
-
     await chat_messages_collection.insert_one(msg_doc)
-    record_activity_in_conversation(user_id, conv_id)
+    if track_activity:
+        record_activity_in_conversation(user_id, conv_id)
+
+    return {
+        "user_id": user_id,
+        "conv_id": conv_id,
+        "is_recruiter_bot": is_recruiter_bot,
+        "is_student_bot": is_student_bot,
+        "is_bot": is_bot,
+        "sender_name": sender_name,
+        "clean_text": clean_text,
+        "msg_id": msg_id,
+        "now": now,
+    }
+
+
+@router.post("/messages", status_code=status.HTTP_201_CREATED)
+async def send_chat_message(
+    data: SendMessageRequest,
+    user_payload: dict = Depends(get_current_user),
+):
+    """
+    Send a chat message and persist to database.
+    """
+    ctx = await _prepare_chat_message(data, user_payload, track_activity=True)
+    user_id = ctx["user_id"]
+    conv_id = ctx["conv_id"]
+    is_recruiter_bot = ctx["is_recruiter_bot"]
+    is_student_bot = ctx["is_student_bot"]
+    is_bot = ctx["is_bot"]
+    sender_name = ctx["sender_name"]
+    clean_text = ctx["clean_text"]
+    msg_id = ctx["msg_id"]
+    now = ctx["now"]
 
     if not is_bot:
         recipient_target = data.recipient_id
@@ -620,96 +662,15 @@ async def send_chat_message_stream(
     Real-time Server-Sent Events (SSE) streaming endpoint for AI chatbot interactions.
     Yields data: {"chunk": token}\n\n and final data: {"done": true, ...}\n\n.
     """
-    user_id = user_payload.get("sub", "")
-    role = user_payload.get("role", "student")
-
-    is_recruiter_bot = (
-        data.recipient_id in ["recruiter_ai_bot", "recruiter-ai-bot"]
-        or data.conversation_id in ["recruiter_ai_bot", "recruiter-ai-bot"]
-        or (role == "recruiter" and (data.recipient_id in ["ai_bot", "ai-bot"] or data.conversation_id in ["ai_bot", "ai-bot"]))
-        or (data.conversation_id and data.conversation_id.endswith("_recruiter_ai_bot"))
-    )
-    is_student_bot = (
-        not is_recruiter_bot and (
-            data.recipient_id == "ai_bot"
-            or data.conversation_id == "ai_bot"
-            or (data.conversation_id and data.conversation_id.endswith("_ai_bot"))
-        )
-    )
-    is_bot = is_recruiter_bot or is_student_bot
-
-    if is_recruiter_bot:
-        if data.conversation_id and data.conversation_id.startswith("conv_") and not data.conversation_id.startswith(f"conv_{user_id}_") and role != "admin":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: conversation does not belong to recruiter."
-            )
-        if data.conversation_id and data.conversation_id.startswith("recruiter_ai_bot_"):
-            sess = data.conversation_id[len("recruiter_ai_bot_"):]
-            conv_id = f"conv_{user_id}_recruiter_ai_bot_{sess}"
-        elif data.conversation_id and data.conversation_id.startswith(f"conv_{user_id}_recruiter_ai_bot"):
-            conv_id = data.conversation_id
-        else:
-            conv_id = f"conv_{user_id}_recruiter_ai_bot"
-    elif is_student_bot:
-        if data.conversation_id and data.conversation_id.startswith("ai_bot_"):
-            sess = data.conversation_id[len("ai_bot_"):]
-            conv_id = f"conv_{user_id}_ai_bot_{sess}"
-        else:
-            conv_id = f"conv_{user_id}_ai_bot"
-    elif data.conversation_id:
-        conv_id = data.conversation_id
-    else:
-        participants = sorted([user_id, data.recipient_id])
-        conv_id = f"conv_{participants[0]}_{participants[1]}"
-
-    if not is_bot and role != "admin" and data.conversation_id:
-        thread_sample = await chat_messages_collection.find_one({"conversation_id": conv_id})
-        if thread_sample:
-            is_member = await chat_messages_collection.find_one({
-                "conversation_id": conv_id,
-                "$or": [{"sender_id": user_id}, {"recipient_id": user_id}],
-            })
-            if not is_member:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You are not a participant in this conversation thread."
-                )
-
-    sender_name = "User"
-    if role == "student":
-        student_doc = await students_collection.find_one({"user_id": user_id})
-        if not student_doc:
-            student_doc = await students_collection.find_one({"student_id": user_id})
-        if student_doc:
-            sender_name = student_doc.get("full_name", "Student")
-    else:
-        sender_name = "Campus Recruiter"
-
-    clean_text = sanitize_text(data.text)
-    if not clean_text:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Message content cannot be empty after sanitization."
-        )
-
-    msg_id = f"msg_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc)
-
-    msg_doc = {
-        "message_id": msg_id,
-        "conversation_id": conv_id,
-        "sender_id": user_id,
-        "sender_name": sender_name,
-        "recipient_id": "recruiter_ai_bot" if is_recruiter_bot else data.recipient_id,
-        "recipient_name": ("AI Talent Scout" if is_recruiter_bot else (data.recipient_name or ("Student" if role == "recruiter" else "Recruiter"))),
-        "text": clean_text,
-        "created_at": now,
-    }
-    await chat_messages_collection.insert_one(msg_doc)
+    ctx = await _prepare_chat_message(data, user_payload, track_activity=False)
+    user_id = ctx["user_id"]
+    conv_id = ctx["conv_id"]
+    is_recruiter_bot = ctx["is_recruiter_bot"]
+    is_student_bot = ctx["is_student_bot"]
+    clean_text = ctx["clean_text"]
+    msg_id = ctx["msg_id"]
 
     async def sse_generator():
-        # Ponytail: standard SSE event stream yielding JSON chunks
         if is_recruiter_bot:
             from app.services.llm_logger import reset_llm_counter
             reset_llm_counter()
@@ -728,3 +689,27 @@ async def send_chat_message_stream(
             yield f"data: {json.dumps({'done': True, 'id': msg_id, 'text': clean_text})}\n\n"
 
     return StreamingResponse(sse_generator(), media_type="text/event-stream")
+
+
+@router.post("/feedback")
+async def submit_chat_feedback(
+    data: ChatFeedbackRequest,
+    user_payload: dict = Depends(get_current_user),
+):
+    """Persists Thumbs Up / Down rating for an AI message and forwards score to Langfuse/traces."""
+    user_id = user_payload.get("sub", "")
+    await chat_messages_collection.update_one(
+        {"message_id": data.message_id, "conversation_id": data.conversation_id},
+        {"$set": {"feedback": data.rating, "feedback_by": user_id, "feedback_at": datetime.now(timezone.utc)}},
+    )
+    try:
+        from rag_eval.tracer import log_user_feedback
+        log_user_feedback(
+            message_id=data.message_id,
+            conversation_id=data.conversation_id,
+            rating=data.rating,
+            user_id=user_id,
+        )
+    except Exception:
+        pass
+    return {"status": "ok", "message_id": data.message_id, "rating": data.rating}

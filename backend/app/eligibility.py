@@ -66,8 +66,8 @@ def _matches_course(student_terms: List[str], required_courses: List[str]) -> bo
 
     norm_student = [_normalize_token(t) for t in student_terms if t and str(t).lower() not in ("none", "null", "")]
     if not norm_student:
-        # If student hasn't specified any course yet, don't arbitrarily disqualify
-        return True
+        # Restricted course gate requires a known student branch/course
+        return False
 
     for req in norm_required:
         # 1. Direct term match

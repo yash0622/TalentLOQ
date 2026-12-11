@@ -102,7 +102,6 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
     required BuildContext context,
     required bool isDark,
     required String title,
-    required String subtitle,
     required IconData icon,
     required Map<String, dynamic>? docData,
     String? fallbackUrl,
@@ -296,23 +295,7 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: widget.onBack,
         ),
-        title: const Text('Candidate Review & Validation'),
-        actions: [
-          IconButton(
-            tooltip: 'Setup Placement Offer',
-            icon: const Icon(Icons.workspace_premium_rounded, color: AppColors.success),
-            onPressed: () {
-              OfferSetupModal.show(
-                context,
-                driveId: '',
-                studentId: widget.candidate.id,
-                candidateName: widget.candidate.name,
-                companyName: 'Company',
-                roleTitle: widget.candidate.roleTitle,
-              );
-            },
-          ),
-        ],
+        title: const Text('Candidate Profile'),
       ),
       body: Column(
         children: [
@@ -365,62 +348,85 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                           const SizedBox(height: 12),
                           const Divider(height: 1),
                           const SizedBox(height: 12),
-                          // Aligned Match Score & Validation Status Row
-                          Row(
-                            children: [
-                              // 0-10 Skill Match Score Pill
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: AppColors.successLightBg,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.bolt_rounded, color: AppColors.success, size: 16),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Skill Match: ${matchScoreOutOf10.toStringAsFixed(1)} / 10',
-                                      style: const TextStyle(
-                                        color: AppColors.success,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
+                          // Match Score & Validation Status (Wrap prevents overflow on narrow screens)
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.successLightBg,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.bolt_rounded, color: AppColors.success, size: 15),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${matchScoreOutOf10.toStringAsFixed(1)}/10 Match',
+                                        style: const TextStyle(
+                                          color: AppColors.success,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12,
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Spacer(),
-                              // Validation Status Pill
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: _validationStatus == 'valid'
-                                      ? AppColors.successLightBg
-                                      : _validationStatus == 'not_valid'
-                                          ? AppColors.error.withValues(alpha: 0.15)
-                                          : AppColors.warning.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  _validationStatus == 'valid'
-                                      ? '✔ VALID'
-                                      : _validationStatus == 'not_valid'
-                                          ? '✖ NOT VALID'
-                                          : '⏳ PENDING REVIEW',
-                                  style: TextStyle(
-                                    color: _validationStatus == 'valid'
-                                        ? AppColors.success
-                                        : _validationStatus == 'not_valid'
-                                            ? AppColors.error
-                                            : AppColors.warning,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 11,
+                                    ],
                                   ),
                                 ),
-                              ),
-                            ],
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: _validationStatus == 'valid'
+                                        ? AppColors.successLightBg
+                                        : _validationStatus == 'not_valid'
+                                            ? AppColors.error.withValues(alpha: 0.14)
+                                            : AppColors.warning.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _validationStatus == 'valid'
+                                            ? Icons.check_circle_rounded
+                                            : _validationStatus == 'not_valid'
+                                                ? Icons.cancel_rounded
+                                                : Icons.schedule_rounded,
+                                        size: 14,
+                                        color: _validationStatus == 'valid'
+                                            ? AppColors.success
+                                            : _validationStatus == 'not_valid'
+                                                ? AppColors.error
+                                                : AppColors.warning,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _validationStatus == 'valid'
+                                            ? 'Valid'
+                                            : _validationStatus == 'not_valid'
+                                                ? 'Not Valid'
+                                                : 'Pending Review',
+                                        style: TextStyle(
+                                          color: _validationStatus == 'valid'
+                                              ? AppColors.success
+                                              : _validationStatus == 'not_valid'
+                                                  ? AppColors.error
+                                                  : AppColors.warning,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           if (candidate.isAutoApplied) ...[
                             const SizedBox(height: 10),
@@ -437,7 +443,7 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                                   SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
-                                      'Auto-Apply Agent Proposal • Approved by Student',
+                                      'Auto-applied · Approved by student',
                                       style: TextStyle(fontSize: 11, color: AppColors.lightPrimary, fontWeight: FontWeight.w600),
                                     ),
                                   ),
@@ -451,8 +457,8 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // Candidate Validation Action Controls
-                  Text('Validation Control Dashboard', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  // Verification Controls
+                  Text('Verification', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -460,147 +466,145 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                         child: ElevatedButton.icon(
                           onPressed: () => _markValidation('valid'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _validationStatus == 'valid' ? AppColors.success : AppColors.success.withValues(alpha: 0.15),
+                            backgroundColor: _validationStatus == 'valid' ? AppColors.success : AppColors.success.withValues(alpha: 0.14),
                             foregroundColor: _validationStatus == 'valid' ? Colors.white : AppColors.success,
                             elevation: _validationStatus == 'valid' ? 2 : 0,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            minimumSize: const Size(0, 46),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               side: BorderSide(color: AppColors.success.withValues(alpha: 0.4)),
                             ),
                           ),
                           icon: const Icon(Icons.check_circle_rounded, size: 18),
-                          label: const Text('Mark Valid', style: TextStyle(fontWeight: FontWeight.bold)),
+                          label: const Text(
+                            'Mark Valid',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: ElevatedButton.icon(
                           onPressed: () => _markValidation('not_valid'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _validationStatus == 'not_valid' ? AppColors.error : AppColors.error.withValues(alpha: 0.15),
+                            backgroundColor: _validationStatus == 'not_valid' ? AppColors.error : AppColors.error.withValues(alpha: 0.14),
                             foregroundColor: _validationStatus == 'not_valid' ? Colors.white : AppColors.error,
                             elevation: _validationStatus == 'not_valid' ? 2 : 0,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            minimumSize: const Size(0, 46),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               side: BorderSide(color: AppColors.error.withValues(alpha: 0.4)),
                             ),
                           ),
                           icon: const Icon(Icons.cancel_rounded, size: 18),
-                          label: const Text('Mark Not Valid', style: TextStyle(fontWeight: FontWeight.bold)),
+                          label: const Text(
+                            'Not Valid',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ),
                       if (_validationStatus != 'pending') ...[
                         const SizedBox(width: 8),
-                        IconButton(
-                          tooltip: 'Reset to Pending',
-                          icon: const Icon(Icons.restart_alt_rounded, color: AppColors.warning),
-                          onPressed: () => _markValidation('pending'),
+                        SizedBox(
+                          width: 46,
+                          height: 46,
+                          child: IconButton(
+                            tooltip: 'Reset to Pending',
+                            icon: const Icon(Icons.restart_alt_rounded, color: AppColors.warning),
+                            onPressed: () => _markValidation('pending'),
+                          ),
                         ),
                       ],
                     ],
                   ),
                   const SizedBox(height: 20),
 
-                  // Verified Technical & Listed Skills
-                  Text('Candidate Skills & Competencies', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  // Skills
+                  Row(
+                    children: [
+                      Text('Skills', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                      const Spacer(),
+                      Text(
+                        '${_skills.length} total',
+                        style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.psychology_outlined, color: AppColors.lightPrimary, size: 18),
-                              const SizedBox(width: 8),
-                              const Text('All Skills', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              const Spacer(),
-                              Text(
-                                '${_skills.length} skills',
-                                style: const TextStyle(fontSize: 11, color: AppColors.lightTextSecondary),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          if (_skills.isNotEmpty) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: _skills.map((skill) {
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: isDark ? AppColors.darkSurfaceContainerHigh : const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: isDark ? AppColors.darkOutlineVariant : const Color(0xFFE2E8F0),
-                                      width: 0.8,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: _skills.isNotEmpty
+                            ? Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: _skills.map((skill) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: isDark ? AppColors.darkSurfaceContainerHigh : const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: isDark ? AppColors.darkOutlineVariant : const Color(0xFFE2E8F0),
+                                        width: 0.8,
+                                      ),
                                     ),
-                                  ),
-                                  child: Text(
-                                    skill,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),
+                                    child: Text(
+                                      skill,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),
+                                      ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ] else ...[
-                            const Text('No skills listed on candidate record.', style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary)),
-                          ],
-                        ],
+                                  );
+                                }).toList(),
+                              )
+                            : const Text('No skills listed.', style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary)),
                       ),
                     ),
                   ),
                   const SizedBox(height: 20),
 
-                  // Matcher Agent Skill-Gap Summary
-                  Text('Matcher Agent Skill Gap Analysis', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  // Skill Gaps
+                  Text('Skill Gaps', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.analytics_outlined, color: AppColors.lightPrimary, size: 18),
-                              SizedBox(width: 8),
-                              Text('Identified Skill Gaps for Role', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          if (candidate.skillGaps.isNotEmpty) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: candidate.skillGaps.map((gap) {
-                                return Chip(
-                                  avatar: const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 16),
-                                  label: Text(gap, style: const TextStyle(fontSize: 11)),
-                                  backgroundColor: AppColors.warning.withValues(alpha: 0.1),
-                                  side: BorderSide(color: AppColors.warning.withValues(alpha: 0.3)),
-                                );
-                              }).toList(),
-                            ),
-                          ] else ...[
-                            const Text('No major skill gaps identified! Excellent match candidate.', style: TextStyle(fontSize: 12, color: AppColors.success)),
-                          ],
-                        ],
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: candidate.skillGaps.isNotEmpty
+                            ? Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: candidate.skillGaps.map((gap) {
+                                  return Chip(
+                                    avatar: const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 16),
+                                    label: Text(gap, style: const TextStyle(fontSize: 11)),
+                                    backgroundColor: AppColors.warning.withValues(alpha: 0.1),
+                                    side: BorderSide(color: AppColors.warning.withValues(alpha: 0.3)),
+                                  );
+                                }).toList(),
+                              )
+                            : const Text('No skill gaps identified for this role.', style: TextStyle(fontSize: 12, color: AppColors.success)),
                       ),
                     ),
                   ),
                   const SizedBox(height: 20),
 
-                  // Verified Academic Record (Current CGPA only, un-overflowed)
-                  Text('Verified Academic Record', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  // Academics
+                  Text('Academics', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Card(
                     child: Padding(
@@ -632,18 +636,24 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                               ],
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: candidate.activeBacklogs == 0 ? AppColors.successLightBg : AppColors.error.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              candidate.activeBacklogs == 0 ? '0 Backlogs • Eligible' : '${candidate.activeBacklogs} Active Backlog',
-                              style: TextStyle(
-                                color: candidate.activeBacklogs == 0 ? AppColors.success : AppColors.error,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: candidate.activeBacklogs == 0 ? AppColors.successLightBg : AppColors.error.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                candidate.activeBacklogs == 0
+                                    ? '0 Backlogs'
+                                    : '${candidate.activeBacklogs} Active Backlog${candidate.activeBacklogs == 1 ? '' : 's'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: candidate.activeBacklogs == 0 ? AppColors.success : AppColors.error,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
@@ -653,8 +663,8 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // Verified Documents (Only Undergraduate Result & Resume Document)
-                  Text('Verified Documents', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  // Documents
+                  Text('Documents', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   if (_isLoadingDocs)
                     const Padding(
@@ -672,7 +682,6 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                       context: context,
                       isDark: isDark,
                       title: 'Undergraduate Result',
-                      subtitle: 'Verified UG Marksheet / Degree',
                       icon: Icons.assignment_turned_in_rounded,
                       docData: _ugDocument,
                       fallbackUrl: _ugDocument?['file_url'] ?? candidate.ugMarksheetUrl,
@@ -682,27 +691,11 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                       context: context,
                       isDark: isDark,
                       title: 'Resume Document',
-                      subtitle: 'Verified Candidate Resume (PDF)',
                       icon: Icons.description_rounded,
                       docData: _resumeDocument,
                       fallbackUrl: _resumeDocument?['file_url'] ?? candidate.resumeUrl,
                     ),
                   ],
-                  const SizedBox(height: 20),
-
-                  // Candidate Bio & Verified Skills
-                  Text('Verified Skills', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: candidate.skills.map((skill) {
-                      return Chip(
-                        label: Text(skill, style: const TextStyle(fontSize: 11)),
-                        backgroundColor: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurfaceContainerLow,
-                      );
-                    }).toList(),
-                  ),
                 ],
               ),
             ),
@@ -726,6 +719,7 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                 children: [
                   SizedBox(
                     width: double.infinity,
+                    height: 46,
                     child: OutlinedButton.icon(
                       onPressed: () {
                         OfferSetupModal.show(
@@ -739,13 +733,16 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                       },
                       icon: const Icon(Icons.workspace_premium_rounded, color: AppColors.success, size: 18),
                       label: const Text(
-                        'Setup Placement Offer Package',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.success),
+                        'Setup Offer Package',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: AppColors.success),
                       ),
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.success, width: 1.5),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        side: const BorderSide(color: AppColors.success, width: 1.4),
+                        minimumSize: const Size(0, 46),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
                   ),
@@ -755,16 +752,36 @@ class _CandidateDetailScreenState extends State<CandidateDetailScreen> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: widget.onSendMessage,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 46),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
                           icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                          label: const Text('Message'),
+                          label: const Text(
+                            'Message',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: ElevatedButton.icon(
                           onPressed: _validationStatus == 'not_valid' ? null : widget.onScheduleInterview,
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(0, 46),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
                           icon: const Icon(Icons.calendar_month_rounded, size: 18),
-                          label: const Text('Schedule Interview'),
+                          label: const Text(
+                            'Schedule',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ],

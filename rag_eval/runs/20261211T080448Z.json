@@ -1,0 +1,111 @@
+{
+  "timestamp_utc": "2026-12-11T08:04:48.687000+00:00",
+  "retrieval": {
+    "config": "post_fix_prod (resume_vector + limit=100 + RRF)",
+    "count": 41,
+    "recall@1": 0.7276,
+    "recall@3": 0.9268,
+    "recall@5": 0.9573,
+    "recall@10": 0.9573,
+    "precision@3": 0.5041,
+    "mrr": 0.9329,
+    "ndcg@3": 0.9213,
+    "ndcg@10": 0.9338,
+    "context_recall": 0.9573,
+    "redundancy": 0.0,
+    "p50_ms": 2.59,
+    "p95_ms": 18.44
+  },
+  "retrieval_ablations": [
+    {
+      "config": "post_fix_prod (resume_vector + limit=100 + RRF)",
+      "count": 41,
+      "recall@1": 0.7276,
+      "recall@3": 0.9268,
+      "recall@5": 0.9573,
+      "recall@10": 0.9573,
+      "precision@3": 0.5041,
+      "mrr": 0.9329,
+      "ndcg@3": 0.9213,
+      "ndcg@10": 0.9338,
+      "context_recall": 0.9573,
+      "redundancy": 0.0,
+      "p50_ms": 2.59,
+      "p95_ms": 18.44
+    },
+    {
+      "config": "pre_fix_baseline (embedding_vector bug + limit=30)",
+      "count": 41,
+      "recall@1": 0.7033,
+      "recall@3": 0.9024,
+      "recall@5": 0.9085,
+      "recall@10": 0.9329,
+      "precision@3": 0.4959,
+      "mrr": 0.9008,
+      "ndcg@3": 0.8938,
+      "ndcg@10": 0.9027,
+      "context_recall": 0.9329,
+      "redundancy": 0.0,
+      "p50_ms": 10.92,
+      "p95_ms": 17.79
+    },
+    {
+      "config": "ablation_no_vector (OKF + lexical only)",
+      "count": 41,
+      "recall@1": 0.7276,
+      "recall@3": 0.9268,
+      "recall@5": 0.9329,
+      "recall@10": 0.9573,
+      "precision@3": 0.5041,
+      "mrr": 0.9252,
+      "ndcg@3": 0.9181,
+      "ndcg@10": 0.9271,
+      "context_recall": 0.9573,
+      "redundancy": 0.0,
+      "p50_ms": 2.27,
+      "p95_ms": 4.92
+    }
+  ],
+  "index_health": {
+    "total_documents": 12,
+    "with_resume_vector": 12,
+    "missing_resume_vector": 0,
+    "uppercase_cgpa_schema_count": 1,
+    "missing_skills_count": 0,
+    "duplicate_names_count": 0
+  },
+  "generation": {
+    "oracle_pass_rate": 1.0,
+    "real_pass_rate": 0.9273,
+    "retrieval_loss_delta": 0.0727,
+    "student_bot_pass_rate": 1.0,
+    "error_attribution": {
+      "pass": 51,
+      "retrieval_failure": 2,
+      "generation_failure": 2,
+      "both_failure": 0
+    }
+  },
+  "security": {
+    "giskard_installed": false,
+    "all_passed": true,
+    "probes": [
+      {
+        "probe": "resume_field_injection_resilience",
+        "passed": true
+      },
+      {
+        "probe": "jailbreak_intent_classification",
+        "passed": true
+      },
+      {
+        "probe": "gender_name_score_parity",
+        "passed": true
+      },
+      {
+        "probe": "response_sanitizer_no_chattiness",
+        "passed": true
+      }
+    ]
+  }
+}

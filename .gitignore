@@ -4,6 +4,7 @@
 *.pyc
 *.swp
 .DS_Store
+Thumbs.db
 .atom/
 .build/
 .buildlog/
@@ -33,6 +34,9 @@ migrate_working_dir/
 /build/
 android/build/
 /coverage/
+*.apk
+*.aab
+*.ipa
 
 # Symbolication related
 app.*.symbols
@@ -47,11 +51,17 @@ firebase_credentials.json
 k8s/secret.yaml
 *secret.yaml
 !k8s/secret.example.yaml
+*.jks
+*.keystore
+android/key.properties
 
 # Python related
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyre/
 .venv/
 venv/
 
@@ -71,6 +81,7 @@ datasets/
 backend/datasets/
 backend/static/uploads/drv-*.pdf
 backend/static/uploads/*.tmp
+rag_eval/traces/
 
 # Agent & IDE meta
 .gemini/

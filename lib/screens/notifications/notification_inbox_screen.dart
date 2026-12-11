@@ -36,6 +36,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   }
 
   void _onScroll() {
+    if (!_scrollController.hasClients) return;
     if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200 &&
         !_isLoadingMore &&
         _hasMore) {
@@ -216,8 +217,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
                       itemBuilder: (context, index) {
                         if (index == _items.length) {
                           return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(child: CircularProgressIndicator()),
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: ApplicantRowSkeleton(),
                           );
                         }
 
@@ -225,9 +226,14 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
                         final icon = _getTypeIcon(item.type);
                         final color = _getTypeColor(item.type);
 
-                        return ListTile(
-                          onTap: () => _onItemTapped(item),
-                          tileColor: item.read ? null : theme.colorScheme.primary.withValues(alpha: 0.04),
+                        return RepaintBoundary(
+                          child: AppScaleOnTap(
+                            enableHaptics: true,
+                            pressedScale: 0.98,
+                            onTap: () => _onItemTapped(item),
+                            child: ListTile(
+                              onTap: () => _onItemTapped(item),
+                              tileColor: item.read ? null : theme.colorScheme.primary.withValues(alpha: 0.04),
                           leading: CircleAvatar(
                             backgroundColor: color.withValues(alpha: 0.12),
                             foregroundColor: color,
@@ -261,18 +267,20 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        trailing: item.read
-                            ? null
-                            : Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                      );
-                    },
+                              trailing: item.read
+                                  ? null
+                                  : Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.primary,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        );
+                      },
                   ),
                 ),
       ),

@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:dio/dio.dart';
 import 'package:open_filex/open_filex.dart';
+import '../../core/motion/app_motion.dart';
+import '../../core/navigation/app_route.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/permission_dialogs.dart';
 import '../../widgets/skeleton_widgets.dart';
 import '../../widgets/document_card_scan_overlay.dart';
+import '../../widgets/processing_tile.dart';
 import '../../network/api_client.dart';
 import '../../services/token_storage_service.dart';
 
@@ -322,7 +325,7 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
     String targetType,
     String title,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -424,7 +427,7 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
         filename.toLowerCase().endsWith('.webp');
 
     // Show loading spinner dialog
-    showDialog(
+    AppRoute.showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => const Center(
@@ -495,7 +498,7 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
 
     if (isImage) {
       // Fullscreen interactive pinch-to-zoom image viewer for marksheets
-      showDialog(
+      AppRoute.showDialog(
         context: context,
         builder: (ctx) => Dialog.fullscreen(
           child: Scaffold(
@@ -726,8 +729,10 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
         statusIcon = null;
     }
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+    return ProcessingTile(
+      isProcessing: isProcessing,
+      statusLabel: scanState?.stageText,
+      borderRadius: 14,
       child: Stack(
         children: [
           Container(
@@ -941,24 +946,27 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
                 runSpacing: 6,
                 children: [
                   // 1. Show Document
-                  InkWell(
-                    onTap: () => _showDocumentDetails(docRecord, title, targetType),
-                    borderRadius: BorderRadius.circular(8),
+                  AppScaleOnTap(
+                    enableHaptics: true,
+                    onTap: (isProcessing || isDeleting)
+                        ? null
+                        : () => _showDocumentDetails(docRecord, title, targetType),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: AppColors.primaryLightBg,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.visibility_outlined, size: 14, color: AppColors.lightPrimary),
-                          SizedBox(width: 4),
+                          Icon(Icons.visibility_outlined, size: 15, color: AppColors.lightPrimary),
+                          SizedBox(width: 5),
                           Text(
                             'Show',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: AppColors.lightPrimary,
                             ),
@@ -968,24 +976,27 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
                     ),
                   ),
                   // 2. Change Document
-                  InkWell(
-                    onTap: () => _pickAndUploadDocument(targetType, title),
-                    borderRadius: BorderRadius.circular(8),
+                  AppScaleOnTap(
+                    enableHaptics: true,
+                    onTap: (isProcessing || isDeleting)
+                        ? null
+                        : () => _pickAndUploadDocument(targetType, title),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: AppColors.success.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.sync_rounded, size: 14, color: AppColors.success),
-                          SizedBox(width: 4),
+                          Icon(Icons.sync_rounded, size: 15, color: AppColors.success),
+                          SizedBox(width: 5),
                           Text(
                             'Change',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: AppColors.success,
                             ),
@@ -996,24 +1007,27 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
                   ),
                   // 3. Dispute Action (for Review Required or Manual Review)
                   if (status == 'REVIEW_REQUIRED' || status == 'MANUAL_REVIEW')
-                    InkWell(
-                      onTap: () => _showSlotDisputeDialog(targetType, title),
-                      borderRadius: BorderRadius.circular(8),
+                    AppScaleOnTap(
+                      enableHaptics: true,
+                      onTap: (isProcessing || isDeleting)
+                          ? null
+                          : () => _showSlotDisputeDialog(targetType, title),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        constraints: const BoxConstraints(minHeight: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
                           color: AppColors.warning.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.flag_outlined, size: 14, color: AppColors.warning),
-                            SizedBox(width: 4),
+                            Icon(Icons.flag_outlined, size: 15, color: AppColors.warning),
+                            SizedBox(width: 5),
                             Text(
                               'Dispute',
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.warning,
                               ),
@@ -1023,24 +1037,27 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
                       ),
                     ),
                   // 4. Remove Document
-                  InkWell(
-                    onTap: () => _confirmAndRemoveDocument(docRecord, targetType, title),
-                    borderRadius: BorderRadius.circular(8),
+                  AppScaleOnTap(
+                    enableHaptics: true,
+                    onTap: (isProcessing || isDeleting)
+                        ? null
+                        : () => _confirmAndRemoveDocument(docRecord, targetType, title),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      constraints: const BoxConstraints(minHeight: 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: AppColors.error.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.delete_outline_rounded, size: 14, color: AppColors.error),
-                          SizedBox(width: 4),
+                          Icon(Icons.delete_outline_rounded, size: 15, color: AppColors.error),
+                          SizedBox(width: 5),
                           Text(
                             'Remove',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: AppColors.error,
                             ),
@@ -1056,7 +1073,9 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
         ],
       ),
     ),
-          if (scanState != null && scanState.status != DocumentScanStatus.idle)
+          if (scanState != null &&
+              (scanState.status == DocumentScanStatus.success ||
+                  scanState.status == DocumentScanStatus.error))
             Positioned.fill(
               child: DocumentCardScanOverlay(
                 status: scanState.status,
@@ -1087,7 +1106,7 @@ class _DocumentVerificationScreenState extends State<DocumentVerificationScreen>
     final reasonController = TextEditingController();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    showDialog(
+    AppRoute.showDialog(
       context: context,
       builder: (dCtx) {
         return AlertDialog(
