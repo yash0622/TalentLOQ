@@ -310,9 +310,9 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
               ],
               border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
             ),
-            child: Row(
+            child: const Row(
               mainAxisSize: MainAxisSize.min,
-              children: const [
+              children: [
                 Icon(Icons.check_circle_rounded, color: AppColors.success, size: 16),
                 SizedBox(width: 6),
                 Flexible(

@@ -1741,20 +1741,20 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
             if (_isLoadingBroadcasts)
               const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
             else if (_broadcasts.isEmpty)
-              Card(
+              const Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.all(24),
                   child: Center(
                     child: Column(
                       children: [
-                        const Icon(Icons.campaign_outlined, size: 36, color: AppColors.lightTextSecondary),
-                        const SizedBox(height: 8),
-                        const Text(
+                        Icon(Icons.campaign_outlined, size: 36, color: AppColors.lightTextSecondary),
+                        SizedBox(height: 8),
+                        Text(
                           'No campus broadcasts published yet.',
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                         ),
-                        const SizedBox(height: 4),
-                        const Text(
+                        SizedBox(height: 4),
+                        Text(
                           'Click "Broadcast" to create an announcement visible to students.',
                           style: TextStyle(color: AppColors.lightTextSecondary, fontSize: 11),
                           textAlign: TextAlign.center,

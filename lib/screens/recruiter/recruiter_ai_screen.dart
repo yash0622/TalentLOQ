@@ -59,19 +59,36 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
     _orbPulseController = AnimationController(
       vsync: this,
       duration: AppMotion.orbPulse,
-    )..repeat(reverse: true);
+    );
 
     _orbRotateController = AnimationController(
       vsync: this,
       duration: AppMotion.orbRotate,
-    )..repeat();
+    );
 
     _dotsController = AnimationController(
       vsync: this,
       duration: AppMotion.typingDots,
-    )..repeat();
+    );
 
     _loadMessages(null, true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppMotion.reduceMotion(context)) {
+      _orbPulseController.stop();
+      _orbRotateController.stop();
+      _dotsController.stop();
+      _orbPulseController.value = 0.0;
+      _orbRotateController.value = 0.0;
+      _dotsController.value = 0.0;
+    } else {
+      if (!_orbPulseController.isAnimating) _orbPulseController.repeat(reverse: true);
+      if (!_orbRotateController.isAnimating) _orbRotateController.repeat();
+      if (!_dotsController.isAnimating) _dotsController.repeat();
+    }
   }
 
   @override
@@ -282,8 +299,8 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
+        title: const Row(
+          children: [
             Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 24),
             SizedBox(width: 8),
             Text('Clear Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
@@ -668,7 +685,8 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
 
   /// Glowing Animated Intelligence Orb inspired by modern SaaS aesthetic
   Widget _buildCentralOrb(bool isDark, {double size = 130}) {
-    return AnimatedBuilder(
+    return RepaintBoundary(
+      child: AnimatedBuilder(
       animation: Listenable.merge([_orbPulseController, _orbRotateController]),
       builder: (context, child) {
         final pulse = _orbPulseController.value;
@@ -772,6 +790,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
           ],
         );
       },
+      ),
     );
   }
 
@@ -840,31 +859,33 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
   }
 
   Widget _buildAnimatedDots() {
-    return AnimatedBuilder(
-      animation: _dotsController,
-      builder: (context, child) {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(3, (index) {
-            final delay = index * 0.3;
-            final progress = (_dotsController.value - delay) % 1.0;
-            final scale = 0.5 + 0.5 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _dotsController,
+        builder: (context, child) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(3, (index) {
+              final delay = index * 0.3;
+              final progress = (_dotsController.value - delay) % 1.0;
+              final scale = 0.5 + 0.5 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
 
-            return Transform.scale(
-              scale: scale,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                width: 5,
-                height: 5,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFEC4899),
-                  shape: BoxShape.circle,
+              return Transform.scale(
+                scale: scale,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  width: 5,
+                  height: 5,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEC4899),
+                    shape: BoxShape.circle,
+                  ),
                 ),
-              ),
-            );
-          }),
-        );
-      },
+              );
+            }),
+          );
+        },
+      ),
     );
   }
 
@@ -1101,9 +1122,9 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
               width: 0.8,
             ),
           ),
-          child: Row(
+          child: const Row(
             mainAxisSize: MainAxisSize.min,
-            children: const [
+            children: [
               Icon(Icons.verified_user_rounded, size: 13, color: Color(0xFF8B5CF6)),
               SizedBox(width: 5),
               Text(

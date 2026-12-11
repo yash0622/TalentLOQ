@@ -89,7 +89,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
+                  decoration: const BoxDecoration(
                     color: AppColors.successLightBg,
                     shape: BoxShape.circle,
                   ),

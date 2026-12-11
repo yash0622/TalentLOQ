@@ -286,7 +286,7 @@ class PermissionDialogs {
               Container(
                 width: 44,
                 height: 44,
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   color: AppColors.primaryLightBg,
                   shape: BoxShape.circle,
                 ),

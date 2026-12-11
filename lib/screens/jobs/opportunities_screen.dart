@@ -64,11 +64,12 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
   void didUpdateWidget(covariant OpportunitiesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialFilterMode != widget.initialFilterMode) {
+      final oldController = _pagingController;
       setState(() {
         _filterMode = widget.initialFilterMode;
-        _pagingController.dispose();
         _initPagingController();
       });
+      oldController.dispose();
     }
   }
 

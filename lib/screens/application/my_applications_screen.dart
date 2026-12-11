@@ -58,20 +58,20 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
             return ValueKey(drive['drive_id'] ?? item.hashCode);
           },
           skeletonBuilder: (_, _) => const DriveCardSkeleton(),
-          emptyWidget: Center(
+          emptyWidget: const Center(
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.assignment_turned_in_outlined, size: 54, color: AppColors.lightTextSecondary),
-                  const SizedBox(height: 12),
-                  const Text(
+                  Icon(Icons.assignment_turned_in_outlined, size: 54, color: AppColors.lightTextSecondary),
+                  SizedBox(height: 12),
+                  Text(
                     'No Active Applications',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
+                  SizedBox(height: 6),
+                  Text(
                     'Browse campus placement drives under Opportunities to apply.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),

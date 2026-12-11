@@ -625,9 +625,10 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
         : (isDark ? const Color(0x354F46E5) : const Color(0xFFEEF2FF));
     final inactiveColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(32),
-      child: BackdropFilter(
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(32),
+        child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
           height: 64,
@@ -697,6 +698,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
             }),
           ),
         ),
+      ),
       ),
     );
   }

@@ -74,14 +74,28 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
     _dotsController = AnimationController(
       vsync: this,
       duration: AppMotion.typingDots,
-    )..repeat();
+    );
     _aiOrbController = AnimationController(
       vsync: this,
       duration: AppMotion.orbAmbient,
-    )..repeat(reverse: true);
+    );
     _messages = MockData.conversationMessages[widget.conversation.id] ?? [];
     _animatedMessageIds.addAll(_messages.map((m) => m.id));
     _loadData();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (AppMotion.reduceMotion(context)) {
+      _dotsController.stop();
+      _aiOrbController.stop();
+      _dotsController.value = 0.0;
+      _aiOrbController.value = 0.0;
+    } else {
+      if (!_dotsController.isAnimating) _dotsController.repeat();
+      if (!_aiOrbController.isAnimating) _aiOrbController.repeat(reverse: true);
+    }
   }
 
   Future<void> _loadData([String? sessionId]) async {
@@ -532,8 +546,8 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
       context: context,
       builder: (dialogCtx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
+        title: const Row(
+          children: [
             Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 24),
             SizedBox(width: 8),
             Text('Clear Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
@@ -1242,152 +1256,149 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
   }
 
   Widget _buildAnimatedDots(bool isDark) {
-    return AnimatedBuilder(
-      animation: _dotsController,
-      builder: (context, child) {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(3, (index) {
-            final delay = index * 0.25;
-            final progress = (_dotsController.value - delay) % 1.0;
-            final scale = 0.6 + 0.4 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
-            final opacity = 0.35 + 0.65 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _dotsController,
+        builder: (context, child) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(3, (index) {
+              final delay = index * 0.25;
+              final progress = (_dotsController.value - delay) % 1.0;
+              final scale = 0.6 + 0.4 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
+              final opacity = 0.35 + 0.65 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
 
-            return Transform.scale(
-              scale: scale,
-              child: Opacity(
-                opacity: opacity,
+              return Transform.scale(
+                scale: scale,
                 child: Container(
                   margin: const EdgeInsets.symmetric(horizontal: 2.2),
                   width: 5.5,
                   height: 5.5,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1),
+                    color: (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1))
+                        .withValues(alpha: opacity),
                     shape: BoxShape.circle,
                   ),
                 ),
-              ),
-            );
-          }),
-        );
-      },
+              );
+            }),
+          );
+        },
+      ),
     );
   }
 
   Widget _buildAiAnimatedOrb(bool isDark) {
-    return AnimatedBuilder(
-      animation: _aiOrbController,
-      builder: (context, child) {
-        final t = _aiOrbController.value;
-        final outerScale = 1.0 + (0.18 * t);
-        final innerScale = 0.95 + (0.08 * (1.0 - t));
-        final ringOpacity = (0.35 * (1.0 - (t * 0.4))).clamp(0.08, 0.4);
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _aiOrbController,
+        child: const Center(
+          child: Icon(
+            Icons.auto_awesome,
+            color: Colors.white,
+            size: 30,
+          ),
+        ),
+        builder: (context, iconChild) {
+          final t = _aiOrbController.value;
+          final outerScale = 1.0 + (0.18 * t);
+          final innerScale = 0.95 + (0.08 * (1.0 - t));
+          final ringOpacity = (0.35 * (1.0 - (t * 0.4))).clamp(0.08, 0.4);
 
-        return SizedBox(
-          width: 120,
-          height: 120,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Outer expanding pulse wave
-              Transform.scale(
-                scale: outerScale,
-                child: Container(
-                  width: 96,
-                  height: 96,
+          return SizedBox(
+            width: 120,
+            height: 120,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Outer expanding pulse wave
+                Transform.scale(
+                  scale: outerScale,
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1))
+                            .withValues(alpha: ringOpacity * 0.5),
+                        width: 1.5,
+                      ),
+                      gradient: RadialGradient(
+                        colors: [
+                          (isDark ? const Color(0xFF6366F1) : const Color(0xFF818CF8))
+                              .withValues(alpha: ringOpacity * 0.3),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Secondary inner ambient breathing glow
+                Container(
+                  width: 80 + (8 * t),
+                  height: 80 + (8 * t),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1))
-                          .withValues(alpha: ringOpacity * 0.5),
-                      width: 1.5,
-                    ),
-                    gradient: RadialGradient(
-                      colors: [
-                        (isDark ? const Color(0xFF6366F1) : const Color(0xFF818CF8))
-                            .withValues(alpha: ringOpacity * 0.3),
-                        Colors.transparent,
+                    color: (isDark ? const Color(0xFF4F46E5) : const Color(0xFF6366F1))
+                        .withValues(alpha: 0.12 + (0.08 * t)),
+                  ),
+                ),
+                // Core AI Orb with smooth breathing scale
+                Transform.scale(
+                  scale: innerScale,
+                  child: Container(
+                    width: 66,
+                    height: 66,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF6366F1), Color(0xFF4338CA)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6366F1).withValues(alpha: 0.35 + (0.15 * t)),
+                          blurRadius: 16 + (8 * t),
+                          spreadRadius: 1 + (2 * t),
+                        ),
                       ],
                     ),
+                    child: iconChild,
                   ),
                 ),
-              ),
-              // Secondary inner ambient breathing glow
-              Container(
-                width: 80 + (8 * t),
-                height: 80 + (8 * t),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: (isDark ? const Color(0xFF4F46E5) : const Color(0xFF6366F1))
-                      .withValues(alpha: 0.12 + (0.08 * t)),
-                ),
-              ),
-              // Core AI Orb with smooth breathing scale
-              Transform.scale(
-                scale: innerScale,
-                child: Container(
-                  width: 66,
-                  height: 66,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF6366F1), Color(0xFF4338CA)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.35 + (0.15 * t)),
-                        blurRadius: 16 + (8 * t),
-                        spreadRadius: 1 + (2 * t),
-                      ),
-                    ],
-                  ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.auto_awesome,
-                      color: Colors.white,
-                      size: 30,
-                    ),
-                  ),
-                ),
-              ),
-              // Floating ambient micro-sparkle (top-right)
-              Positioned(
-                top: 14 + (4 * (1.0 - t)),
-                right: 20 - (4 * t),
-                child: Opacity(
-                  opacity: 0.45 + (0.55 * t),
+                // Floating ambient micro-sparkle (top-right)
+                Positioned(
+                  top: 14 + (4 * (1.0 - t)),
+                  right: 20 - (4 * t),
                   child: Container(
                     width: 7,
                     height: 7,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFC7D2FE),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFC7D2FE).withValues(alpha: 0.45 + (0.55 * t)),
                       shape: BoxShape.circle,
                     ),
                   ),
                 ),
-              ),
-              // Floating ambient micro-sparkle (bottom-left)
-              Positioned(
-                bottom: 18 + (3 * t),
-                left: 18 + (4 * (1.0 - t)),
-                child: Opacity(
-                  opacity: 0.4 + (0.6 * (1.0 - t)),
+                // Floating ambient micro-sparkle (bottom-left)
+                Positioned(
+                  bottom: 18 + (3 * t),
+                  left: 18 + (4 * (1.0 - t)),
                   child: Container(
                     width: 5.5,
                     height: 5.5,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFA5B4FC),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFA5B4FC).withValues(alpha: 0.4 + (0.6 * (1.0 - t))),
                       shape: BoxShape.circle,
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1596,10 +1607,10 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
                       child: const Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 22),
                     ),
                     const SizedBox(width: 10),
-                    Expanded(
+                    const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
+                        children: [
                           Text(
                             'OFFICIAL SELECTION OFFER',
                             style: TextStyle(

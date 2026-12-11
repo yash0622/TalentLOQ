@@ -579,21 +579,21 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                 controller: _pagingController,
                 itemKey: (item) => ValueKey(item['app_id'] ?? item['student_id'] ?? item.hashCode),
                 skeletonBuilder: (_, _) => const ApplicantRowSkeleton(),
-                emptyWidget: Center(
+                emptyWidget: const Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.people_outline_rounded, size: 56, color: AppColors.lightTextSecondary),
-                        const SizedBox(height: 14),
-                        const Text(
+                        Icon(Icons.people_outline_rounded, size: 56, color: AppColors.lightTextSecondary),
+                        SizedBox(height: 14),
+                        Text(
                           'No students have applied to your company yet.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
+                        SizedBox(height: 8),
+                        Text(
                           'Student applications submitted to this placement drive will automatically appear here.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),

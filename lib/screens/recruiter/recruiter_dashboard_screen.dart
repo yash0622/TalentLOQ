@@ -655,18 +655,18 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Expanded(
+                          const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'TalentLOQ Assistant',
                                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                const SizedBox(height: 2),
-                                const Text(
+                                SizedBox(height: 2),
+                                Text(
                                   'Query students. Rank by skills and CGPA. Compare.',
                                   style: TextStyle(fontSize: 11, color: AppColors.lightTextSecondary, height: 1.25),
                                   maxLines: 2,
