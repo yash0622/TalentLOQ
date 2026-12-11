@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../core/theme/chat_theme.dart';
 import 'app_colors.dart';
 
 class AppTheme {
@@ -171,6 +172,7 @@ class AppTheme {
         selectedLabelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
         unselectedLabelStyle: TextStyle(fontSize: 10),
       ),
+      extensions: const [ChatTheme.light],
     );
   }
 
@@ -339,6 +341,7 @@ class AppTheme {
         selectedLabelStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
         unselectedLabelStyle: TextStyle(fontSize: 10),
       ),
+      extensions: const [ChatTheme.dark],
     );
   }
 }

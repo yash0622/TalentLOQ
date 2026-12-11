@@ -8,16 +8,24 @@ class AppMotion {
   // Interactive & transition duration tokens (all <= 400ms for responsive UX)
   static const Duration instant = Duration(milliseconds: 100);
   static const Duration fast = Duration(milliseconds: 150);
+  static const Duration actionFade = Duration(milliseconds: 200);
+  static const Duration entry = Duration(milliseconds: 220);
   static const Duration normal = Duration(milliseconds: 250);
+  static const Duration scrollToBottom = Duration(milliseconds: 300);
   static const Duration slow = Duration(milliseconds: 350);
   static const Duration page = Duration(milliseconds: 400);
 
-  // Ambient / continuous loop durations
+  // Chat micro-timing & ambient loop durations
+  static const Duration streamFlush = Duration(milliseconds: 40);
+  static const Duration staggerStep = Duration(milliseconds: 40);
+  static const Duration copyConfirm = Duration(milliseconds: 1500);
   static const Duration typingDots = Duration(milliseconds: 1100);
+  static const Duration thinkingPulse = Duration(milliseconds: 1200);
   static const Duration scanPulse = Duration(milliseconds: 1200);
   static const Duration shimmer = Duration(milliseconds: 1500);
   static const Duration scanSweep = Duration(milliseconds: 1800);
   static const Duration orbPulse = Duration(milliseconds: 2400);
+  static const Duration thinkingRotate = Duration(milliseconds: 2400);
   static const Duration orbAmbient = Duration(milliseconds: 2800);
   static const Duration orbRotate = Duration(seconds: 12);
 
