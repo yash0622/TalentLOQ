@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
+import '../../core/theme/chat_theme.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_avatar.dart';
-import '../../widgets/ai_word_stream_text.dart';
+import '../../widgets/skeleton_widgets.dart';
 import '../../services/chat_service.dart';
 import '../../services/token_storage_service.dart';
 import '../../utils/chat_date_util.dart';
+import 'chat_screen.dart';
 
 class ChatInterfaceScreen extends StatefulWidget {
   final Conversation conversation;
@@ -26,18 +28,16 @@ class ChatInterfaceScreen extends StatefulWidget {
   State<ChatInterfaceScreen> createState() => _ChatInterfaceScreenState();
 }
 
-class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerProviderStateMixin {
+class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
   late List<ChatMessage> _messages;
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final TokenStorageService _tokenStorage = TokenStorageService();
   final ChatService _chatService = ChatService();
-  late AnimationController _dotsController;
-  late AnimationController _aiOrbController;
-  final Set<String> _animatedMessageIds = <String>{};
 
   String _myName = 'Me';
   bool _isSending = false;
+  bool _isLoadingHistory = false;
   Map<String, dynamic>? _agentCriteria;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String? _activeSessionId;
@@ -71,31 +71,10 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
   @override
   void initState() {
     super.initState();
-    _dotsController = AnimationController(
-      vsync: this,
-      duration: AppMotion.typingDots,
+    _messages = List<ChatMessage>.from(
+      MockData.conversationMessages[widget.conversation.id] ?? const [],
     );
-    _aiOrbController = AnimationController(
-      vsync: this,
-      duration: AppMotion.orbAmbient,
-    );
-    _messages = MockData.conversationMessages[widget.conversation.id] ?? [];
-    _animatedMessageIds.addAll(_messages.map((m) => m.id));
     _loadData();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (AppMotion.reduceMotion(context)) {
-      _dotsController.stop();
-      _aiOrbController.stop();
-      _dotsController.value = 0.0;
-      _aiOrbController.value = 0.0;
-    } else {
-      if (!_dotsController.isAnimating) _dotsController.repeat();
-      if (!_aiOrbController.isAnimating) _aiOrbController.repeat(reverse: true);
-    }
   }
 
   Future<void> _loadData([String? sessionId]) async {
@@ -122,13 +101,16 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
 
     // Fetch backend messages
     if (targetId.isNotEmpty) {
+      if (_isAiBot && _messages.isEmpty && mounted) {
+        setState(() => _isLoadingHistory = true);
+      }
       final backendMsgs = await _chatService.getMessages(targetId);
-      if (mounted && backendMsgs.isNotEmpty) {
+      if (mounted) {
         setState(() {
-          _messages = backendMsgs;
-          _animatedMessageIds.addAll(backendMsgs.map((m) => m.id));
-          MockData.conversationMessages[targetId] = backendMsgs;
+          _isLoadingHistory = false;
           if (backendMsgs.isNotEmpty) {
+            _messages = List<ChatMessage>.from(backendMsgs);
+            MockData.conversationMessages[targetId] = backendMsgs;
             final rawLast = backendMsgs.last.text;
             final cleanLast = rawLast
                 .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
@@ -170,7 +152,6 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
     setState(() {
       _activeSessionId = newId;
       _messages.clear();
-      _animatedMessageIds.clear();
       widget.conversation.lastMessage = '';
     });
   }
@@ -227,6 +208,34 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
     });
   }
 
+  Future<ChatMessage?> _sendAiBotMessage(String prompt) async {
+    final currentActive = _activeSessionId ?? '';
+    final targetId =
+        currentActive.isNotEmpty ? currentActive : widget.conversation.id;
+    final result = await _chatService.sendMessage(
+      recipientId: widget.conversation.id,
+      text: prompt,
+      conversationId: targetId,
+      recipientName: widget.conversation.partnerName,
+    );
+
+    if (mounted && result != null) {
+      final idx = _messages.lastIndexWhere((m) => m.isMe && m.text == prompt);
+      if (idx != -1) {
+        setState(() => _messages[idx] = result.userMessage);
+      }
+      _loadAiSessions();
+      unawaited(
+        _chatService.getAiBotCriteria().then((crit) {
+          if (mounted && crit != null) {
+            setState(() => _agentCriteria = crit);
+          }
+        }),
+      );
+    }
+    return result?.botResponse;
+  }
+
   Future<void> _sendMessage([String? customText]) async {
     final text = (customText ?? _inputController.text).trim();
     if (text.isEmpty || _isSending) return;
@@ -280,33 +289,12 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
           }
         });
         _scrollToBottom();
-        if (_isAiBot) {
-          _loadAiSessions();
-          _chatService.getAiBotCriteria().then((crit) {
-            if (mounted && crit != null) {
-              setState(() => _agentCriteria = crit);
-            }
-          });
-        }
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isSending = false;
-          if (_isAiBot) {
-            final errMsg = ChatMessage(
-              id: 'err-${DateTime.now().millisecondsSinceEpoch}',
-              senderId: 'ai_bot',
-              senderName: 'Placement Assistant',
-              text: "I'm having trouble connecting right now. Please try again in a moment.",
-              time: 'Just now',
-              isMe: false,
-            );
-            _messages.add(errMsg);
-            _animatedMessageIds.add(errMsg.id);
-          }
         });
-        _scrollToBottom();
       }
     } finally {
       if (mounted && _isSending) {
@@ -603,8 +591,6 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
 
   @override
   void dispose() {
-    _dotsController.dispose();
-    _aiOrbController.dispose();
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -617,32 +603,77 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
     _isLoadingSessions ??= false;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final chatTheme = ChatTheme.of(context);
+
+    if (_isAiBot) {
+      return Scaffold(
+        key: _scaffoldKey,
+        resizeToAvoidBottomInset: false,
+        endDrawer: _buildChatHistorySidebar(theme, isDark),
+        backgroundColor: chatTheme.background,
+        appBar: _buildAppBar(theme, isDark),
+        body: ChatScreen(
+          messages: _messages,
+          isLoadingHistory: _isLoadingHistory,
+          emptyTitle: 'Autonomous Placement Assistant',
+          emptySubtitle:
+              'Instruct me in plain English! I monitor recruiter drives, verify university criteria, and apply on your behalf.',
+          suggestions: const [
+            'Apply for upcoming companies that require AI/ML skills with a salary of 3–4 LPA.',
+            'Target Full Stack Developer or Python roles with 5+ LPA.',
+            'Show my active placement criteria.',
+            'Check matching campus drives',
+          ],
+          hintText: 'Message Placement Assistant...',
+          onTools: _showCriteriaSheet,
+          onAttach: () => _scaffoldKey.currentState?.openEndDrawer(),
+          onUserMessageAdded: (msg) {
+            setState(() {
+              _messages.add(msg);
+              MockData.conversationMessages[widget.conversation.id] = _messages;
+              widget.conversation.lastMessage = msg.text;
+              widget.conversation.time = msg.time;
+            });
+          },
+          onAssistantMessageCommitted: (msg) {
+            setState(() {
+              _messages.add(msg);
+              final cleanLast = msg.text
+                  .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+                  .replaceAll('**', '')
+                  .replaceAll(RegExp(r'\s+'), ' ')
+                  .trim();
+              widget.conversation.lastMessage =
+                  cleanLast.isNotEmpty ? cleanLast : msg.text;
+              widget.conversation.time = msg.time;
+            });
+          },
+          onSendMessage: _sendAiBotMessage,
+        ),
+      );
+    }
 
     return Scaffold(
       key: _scaffoldKey,
-      endDrawer: _isAiBot ? _buildChatHistorySidebar(theme, isDark) : null,
       backgroundColor: isDark ? const Color(0xFF0F1017) : const Color(0xFFF8FAFC),
       appBar: _buildAppBar(theme, isDark),
       body: Column(
         children: [
           Expanded(
             child: _messages.isEmpty
-                ? _isAiBot
-                    ? _buildAiBotWelcome(theme, isDark)
-                    : Center(
-                        child: Text(
-                          'No messages yet. Say hello!',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.hintColor,
-                          ),
-                        ),
-                      )
+                ? Center(
+                    child: Text(
+                      'No messages yet. Say hello!',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.hintColor,
+                      ),
+                    ),
+                  )
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    itemCount: _messages.length + (_isSending && _isAiBot ? 1 : 0),
+                    itemCount: _messages.length,
                     itemBuilder: (context, index) {
-                      // Date badge at the top
                       if (index == 0) {
                         return Column(
                           children: [
@@ -652,18 +683,11 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
                           ],
                         );
                       }
-                      if (index < _messages.length) {
-                        return _buildMessageBubble(_messages[index], isDark);
-                      }
-                      // Thinking indicator when bot is responding
-                      return _buildThinkingBubble(isDark);
+                      return _buildMessageBubble(_messages[index], isDark);
                     },
                   ),
           ),
-          if (_isAiBot)
-            _buildSuggestionsCarousel(isDark)
-          else if (_hasOfferMessage)
-            _buildOfferQuickReplies(isDark),
+          if (_hasOfferMessage) _buildOfferQuickReplies(isDark),
           _buildInputBar(theme, isDark),
         ],
       ),
@@ -868,6 +892,12 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
           ),
         if (_isAiBot)
           IconButton(
+            tooltip: 'Clear Chat',
+            icon: Icon(Icons.delete_sweep_outlined, size: 20, color: isDark ? Colors.white70 : const Color(0xFF475569)),
+            onPressed: _showClearAiChatDialog,
+          ),
+        if (_isAiBot)
+          IconButton(
             tooltip: 'View Active Criteria',
             icon: Icon(Icons.tune_rounded, size: 20, color: isDark ? Colors.white70 : const Color(0xFF475569)),
             onPressed: _showCriteriaSheet,
@@ -975,7 +1005,14 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
             const Divider(height: 12, thickness: 0.6),
             Expanded(
               child: isLoading
-                  ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                  ? ListView.separated(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: 4,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, _) => const AppShimmer(
+                        child: SkeletonBox(height: 52, borderRadius: 10),
+                      ),
+                    )
                   : sessions.isEmpty
                       ? Center(
                           child: Padding(
@@ -1122,50 +1159,6 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
     );
   }
 
-  Widget _buildSuggestionsCarousel(bool isDark) {
-    final suggestions = [
-      'Apply for AI/ML roles (3–4 LPA)',
-      'Target Full Stack / Python (5+ LPA)',
-      'Show my active criteria',
-      'Check matching campus drives',
-      'Apply to all eligible drives',
-    ];
-
-    return Container(
-      height: 38,
-      margin: const EdgeInsets.only(bottom: 6),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        scrollDirection: Axis.horizontal,
-        itemCount: suggestions.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final prompt = suggestions[index];
-          return ActionChip(
-            label: Text(
-              prompt,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-              ),
-            ),
-            backgroundColor: isDark ? const Color(0xFF171923) : const Color(0xFFF8FAFC),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: isDark ? const Color(0xFF262A3B) : const Color(0xFFE2E8F0),
-                width: 0.8,
-              ),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-            onPressed: () => _sendMessage(prompt),
-          );
-        },
-      ),
-    );
-  }
-
   Widget _buildOfferQuickReplies(bool isDark) {
     final replies = [
       'Thank you so much for the opportunity!',
@@ -1211,331 +1204,6 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
     );
   }
 
-
-  Widget _buildThinkingBubble(bool isDark) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E2138) : const Color(0xFFF1F5F9),
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16),
-            topRight: Radius.circular(16),
-            bottomRight: Radius.circular(16),
-            bottomLeft: Radius.circular(4),
-          ),
-          border: Border.all(
-            color: isDark ? const Color(0xFF33385B) : const Color(0xFFE2E8F0),
-            width: 0.8,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.smart_toy_rounded, size: 11, color: Colors.white),
-            ),
-            const SizedBox(width: 8),
-            _buildAnimatedDots(isDark),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAnimatedDots(bool isDark) {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _dotsController,
-        builder: (context, child) {
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: List.generate(3, (index) {
-              final delay = index * 0.25;
-              final progress = (_dotsController.value - delay) % 1.0;
-              final scale = 0.6 + 0.4 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
-              final opacity = 0.35 + 0.65 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
-
-              return Transform.scale(
-                scale: scale,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 2.2),
-                  width: 5.5,
-                  height: 5.5,
-                  decoration: BoxDecoration(
-                    color: (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1))
-                        .withValues(alpha: opacity),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              );
-            }),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildAiAnimatedOrb(bool isDark) {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _aiOrbController,
-        child: const Center(
-          child: Icon(
-            Icons.auto_awesome,
-            color: Colors.white,
-            size: 30,
-          ),
-        ),
-        builder: (context, iconChild) {
-          final t = _aiOrbController.value;
-          final outerScale = 1.0 + (0.18 * t);
-          final innerScale = 0.95 + (0.08 * (1.0 - t));
-          final ringOpacity = (0.35 * (1.0 - (t * 0.4))).clamp(0.08, 0.4);
-
-          return SizedBox(
-            width: 120,
-            height: 120,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // Outer expanding pulse wave
-                Transform.scale(
-                  scale: outerScale,
-                  child: Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1))
-                            .withValues(alpha: ringOpacity * 0.5),
-                        width: 1.5,
-                      ),
-                      gradient: RadialGradient(
-                        colors: [
-                          (isDark ? const Color(0xFF6366F1) : const Color(0xFF818CF8))
-                              .withValues(alpha: ringOpacity * 0.3),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // Secondary inner ambient breathing glow
-                Container(
-                  width: 80 + (8 * t),
-                  height: 80 + (8 * t),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: (isDark ? const Color(0xFF4F46E5) : const Color(0xFF6366F1))
-                        .withValues(alpha: 0.12 + (0.08 * t)),
-                  ),
-                ),
-                // Core AI Orb with smooth breathing scale
-                Transform.scale(
-                  scale: innerScale,
-                  child: Container(
-                    width: 66,
-                    height: 66,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF6366F1), Color(0xFF4338CA)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF6366F1).withValues(alpha: 0.35 + (0.15 * t)),
-                          blurRadius: 16 + (8 * t),
-                          spreadRadius: 1 + (2 * t),
-                        ),
-                      ],
-                    ),
-                    child: iconChild,
-                  ),
-                ),
-                // Floating ambient micro-sparkle (top-right)
-                Positioned(
-                  top: 14 + (4 * (1.0 - t)),
-                  right: 20 - (4 * t),
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFC7D2FE).withValues(alpha: 0.45 + (0.55 * t)),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-                // Floating ambient micro-sparkle (bottom-left)
-                Positioned(
-                  bottom: 18 + (3 * t),
-                  left: 18 + (4 * (1.0 - t)),
-                  child: Container(
-                    width: 5.5,
-                    height: 5.5,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFA5B4FC).withValues(alpha: 0.4 + (0.6 * (1.0 - t))),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildAiBotWelcome(ThemeData theme, bool isDark) {
-    final samplePrompts = [
-      'Apply for upcoming companies that require AI/ML skills with a salary of 3–4 LPA.',
-      'Target Full Stack Developer or Python roles with 5+ LPA.',
-      'Show my active placement criteria.',
-    ];
-
-    return SingleChildScrollView(
-      controller: _scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const SizedBox(height: 12),
-          _buildAiAnimatedOrb(isDark),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E2235) : const Color(0xFFEEF2F6),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isDark ? const Color(0xFF2E344E) : const Color(0xFFE2E8F0),
-                width: 0.8,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF10B981),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'AUTONOMOUS COPILOT',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Autonomous Placement Assistant',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              fontSize: 18,
-              letterSpacing: -0.3,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Instruct me in plain English! I continuously monitor recruiter drives, verify university criteria, and auto-apply on your behalf.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-              height: 1.45,
-              fontSize: 12.5,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'QUICK SUGGESTIONS',
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
-                letterSpacing: 0.7,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...samplePrompts.map(
-            (prompt) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
-                onTap: () => _sendMessage(prompt),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF161823) : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF262B3D) : const Color(0xFFE2E8F0),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_outlined,
-                        size: 16,
-                        color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          prompt,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: isDark ? AppColors.darkTextPrimary : const Color(0xFF334155),
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 14,
-                        color: isDark ? Colors.white24 : const Color(0xFF94A3B8),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _buildCelebrationCard(ChatMessage msg, bool isDark, ThemeData theme) {
     final fullText = msg.text;
@@ -2011,32 +1679,16 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
             ),
             const SizedBox(height: 4),
           ],
-          if (isBotMsg && !_animatedMessageIds.contains(msg.id))
-            AiWordStreamText(
-              fullText: msg.text,
-              style: TextStyle(
-                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                fontSize: 13.5,
-                height: 1.45,
-              ),
-              onWordEmitted: () => _scrollToBottom(animated: false),
-              onComplete: () {
-                if (mounted) {
-                  setState(() => _animatedMessageIds.add(msg.id));
-                }
-              },
-            )
-          else
-            Text(
-              msg.text,
-              style: TextStyle(
-                color: msg.isMe
-                    ? Colors.white
-                    : (isDark ? AppColors.darkTextPrimary : const Color(0xFF0F172A)),
-                fontSize: 13.5,
-                height: 1.45,
-              ),
+          Text(
+            msg.text,
+            style: TextStyle(
+              color: msg.isMe
+                  ? Colors.white
+                  : (isDark ? AppColors.darkTextPrimary : const Color(0xFF0F172A)),
+              fontSize: 13.5,
+              height: 1.45,
             ),
+          ),
           const SizedBox(height: 4),
           Row(
             mainAxisSize: MainAxisSize.min,

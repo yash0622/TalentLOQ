@@ -1,15 +1,14 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:talentloq/models/models.dart';
 
 import '../../core/navigation/app_route.dart';
-import '../../core/motion/app_motion.dart';
+import '../../core/theme/chat_theme.dart';
 import '../../mock_data/mock_data.dart';
 import '../../services/chat_service.dart';
-import '../../theme/app_colors.dart';
 import '../../utils/chat_date_util.dart';
+import '../../widgets/skeleton_widgets.dart';
+import '../chat/chat_screen.dart';
 import 'candidate_detail_screen.dart';
 
 /// Recruiter AI Recruitment Intelligence Assistant Screen
@@ -33,72 +32,22 @@ class RecruiterAiScreen extends StatefulWidget {
   State<RecruiterAiScreen> createState() => _RecruiterAiScreenState();
 }
 
-class _RecruiterAiScreenState extends State<RecruiterAiScreen>
-    with TickerProviderStateMixin {
+class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
   final List<ChatMessage> _messages = [];
-  final TextEditingController _inputController = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
   final ChatService _chatService = ChatService();
 
-  late AnimationController _orbPulseController;
-  late AnimationController _orbRotateController;
-  late AnimationController _dotsController;
-  final Set<String> _animatedMessageIds = {};
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey<ChatScreenState> _chatKey = GlobalKey<ChatScreenState>();
   String? _activeSessionId = 'recruiter_ai_bot';
   List<Map<String, dynamic>>? _aiSessions;
   bool? _isLoadingSessions;
 
-  bool _isSending = false;
   bool _isLoadingHistory = true;
 
   @override
   void initState() {
     super.initState();
-
-    _orbPulseController = AnimationController(
-      vsync: this,
-      duration: AppMotion.orbPulse,
-    );
-
-    _orbRotateController = AnimationController(
-      vsync: this,
-      duration: AppMotion.orbRotate,
-    );
-
-    _dotsController = AnimationController(
-      vsync: this,
-      duration: AppMotion.typingDots,
-    );
-
     _loadMessages(null, true);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (AppMotion.reduceMotion(context)) {
-      _orbPulseController.stop();
-      _orbRotateController.stop();
-      _dotsController.stop();
-      _orbPulseController.value = 0.0;
-      _orbRotateController.value = 0.0;
-      _dotsController.value = 0.0;
-    } else {
-      if (!_orbPulseController.isAnimating) _orbPulseController.repeat(reverse: true);
-      if (!_orbRotateController.isAnimating) _orbRotateController.repeat();
-      if (!_dotsController.isAnimating) _dotsController.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _orbPulseController.dispose();
-    _orbRotateController.dispose();
-    _dotsController.dispose();
-    _inputController.dispose();
-    _scrollController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadMessages([String? sessionId, bool showLoading = false]) async {
@@ -118,7 +67,6 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
           if (showLoading) {
             _messages.clear();
             _messages.addAll(history);
-            _animatedMessageIds.addAll(history.map((m) => m.id));
             _isLoadingHistory = false;
           } else {
             final existingIds = _messages.map((m) => m.id).toSet();
@@ -129,7 +77,6 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
             }
           }
         });
-        _scrollToBottom(animated: !showLoading);
       }
     } catch (_) {
       if (mounted && showLoading) {
@@ -166,7 +113,6 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
     setState(() {
       _activeSessionId = newId;
       _messages.clear();
-      _animatedMessageIds.clear();
       widget.conversation.lastMessage = '';
     });
   }
@@ -207,90 +153,28 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
     }
   }
 
-  void _scrollToBottom({bool animated = true}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      if (animated) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: AppMotion.duration(context, AppMotion.normal),
-          curve: AppMotion.enter,
-        );
-      } else {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      }
-    });
-  }
-
-  Future<void> _sendMessage([String? customText]) async {
-    final text = (customText ?? _inputController.text).trim();
-    if (text.isEmpty || _isSending) return;
-
-    final tempMsg = ChatMessage(
-      id: 'msg-${DateTime.now().millisecondsSinceEpoch}',
-      senderId: 'recruiter',
-      senderName: 'You',
-      text: text,
-      time: 'Just now',
-      isMe: true,
+  Future<ChatMessage?> _sendPromptToAgent(String prompt) async {
+    final targetId = _activeSessionId ?? 'recruiter_ai_bot';
+    final result = await _chatService.sendMessage(
+      recipientId: 'recruiter_ai_bot',
+      text: prompt,
+      conversationId: targetId,
+      recipientName: 'Talent Scout',
     );
 
-    setState(() {
-      _messages.add(tempMsg);
-      _isSending = true;
-    });
-    _inputController.clear();
-    _scrollToBottom();
-
-    try {
-      final targetId = _activeSessionId ?? 'recruiter_ai_bot';
-      final result = await _chatService.sendMessage(
-        recipientId: 'recruiter_ai_bot',
-        text: text,
-        conversationId: targetId,
-        recipientName: 'Talent Scout',
-      );
-
-      if (mounted) {
-        setState(() {
-          _isSending = false;
-          final tempIdx = _messages.indexWhere((m) => m.id == tempMsg.id);
-          if (tempIdx != -1 && result != null) {
-            _messages[tempIdx] = result.userMessage;
-          }
-          final bot = result?.botResponse;
-          if (bot != null) {
-            _messages.add(bot);
-            final cleanLast = bot.text
-                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
-                .replaceAll('**', '')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-            widget.conversation.lastMessage = cleanLast.isNotEmpty ? cleanLast : bot.text;
-            widget.conversation.time = bot.time;
-          }
-        });
-        if (result?.botResponse == null) {
-          await _loadMessages(targetId, false);
+    if (mounted) {
+      if (result != null) {
+        final idx = _messages.lastIndexWhere((m) => m.isMe && m.text == prompt);
+        if (idx != -1) {
+          setState(() => _messages[idx] = result.userMessage);
         }
-        _loadAiSessions();
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isSending = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to get response: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+      if (result?.botResponse == null) {
+        await _loadMessages(targetId, false);
       }
-    } finally {
-      if (mounted && _isSending) {
-        setState(() => _isSending = false);
-        _scrollToBottom();
-      }
+      _loadAiSessions();
     }
+    return result?.botResponse;
   }
 
 
@@ -335,7 +219,6 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
       if (mounted) {
         setState(() {
           _messages.clear();
-          _animatedMessageIds.clear();
           widget.conversation.lastMessage = '';
           MockData.conversationMessages.remove(widget.conversation.id);
           MockData.conversationMessages.remove('recruiter_ai_bot');
@@ -360,36 +243,53 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final bgColor = isDark ? const Color(0xFF0C0D17) : const Color(0xFFFAFAFE);
+    final chatTheme = ChatTheme.of(context);
 
     return Scaffold(
       key: _scaffoldKey,
+      resizeToAvoidBottomInset: false,
       endDrawer: _buildChatHistorySidebar(theme, isDark),
-      backgroundColor: bgColor,
+      backgroundColor: chatTheme.background,
       appBar: _buildAppBar(theme, isDark),
-      body: SafeArea(
-        child: Stack(
-          children: [
-            // Main content area with bottom padding for floating bar
-            Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 80),
-                child: _isLoadingHistory
-                    ? _buildLoadingState(isDark)
-                    : _messages.isEmpty
-                        ? _buildEmptyWelcomeState(theme, isDark)
-                        : _buildChatList(theme, isDark),
-              ),
-            ),
-            // Floating input bar
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _buildFloatingInputBar(theme, isDark),
-            ),
-          ],
-        ),
+      body: ChatScreen(
+        key: _chatKey,
+        messages: _messages,
+        isLoadingHistory: _isLoadingHistory,
+        emptyTitle: 'What can I help with?',
+        emptySubtitle:
+            'Search across student resumes, verified CGPA, projects, and match scores in plain English.',
+        suggestions: const [
+          'Find top Python & FastAPI developers with CGPA > 8.0',
+          'Shortlist candidates with AWS & Docker skills',
+          'Top 3 fullstack engineering talent with internships',
+        ],
+        hintText: 'Ask about candidates, GPAs, or skills...',
+        onAttach: () => _scaffoldKey.currentState?.openEndDrawer(),
+        textPreprocessor: _preprocessAgentMarkdown,
+        extraContentBuilder: (ctx, msg) {
+          final cards = _extractCandidateCards(msg.text);
+          if (cards.isEmpty) return null;
+          return _buildCandidateCardsList(cards, isDark);
+        },
+        onUserMessageAdded: (msg) {
+          setState(() {
+            _messages.add(msg);
+          });
+        },
+        onAssistantMessageCommitted: (msg) {
+          setState(() {
+            _messages.add(msg);
+            final cleanLast = msg.text
+                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+                .replaceAll('**', '')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            widget.conversation.lastMessage =
+                cleanLast.isNotEmpty ? cleanLast : msg.text;
+            widget.conversation.time = msg.time;
+          });
+        },
+        onSendMessage: _sendPromptToAgent,
       ),
     );
   }
@@ -414,6 +314,15 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
         ),
       ),
       actions: [
+        IconButton(
+          tooltip: 'Clear Chat',
+          icon: Icon(
+            Icons.delete_sweep_outlined,
+            size: 20,
+            color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+          ),
+          onPressed: _showClearChatDialog,
+        ),
         TextButton.icon(
           onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
           icon: const Icon(Icons.history_rounded, size: 18),
@@ -519,7 +428,14 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
             const Divider(height: 12, thickness: 0.6),
             Expanded(
               child: isLoading
-                  ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                  ? ListView.separated(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: 4,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, _) => const AppShimmer(
+                        child: SkeletonBox(height: 52, borderRadius: 10),
+                      ),
+                    )
                   : sessions.isEmpty
                       ? Center(
                           child: Padding(
@@ -649,463 +565,53 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
     );
   }
 
-  Widget _buildLoadingState(bool isDark) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildCentralOrb(isDark, size: 90),
-          const SizedBox(height: 20),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyWelcomeState(ThemeData theme, bool isDark) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildCentralOrb(isDark, size: 100),
-          const SizedBox(height: 28),
-          Text(
-            'What can I help with?',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
-              color: isDark ? Colors.white : const Color(0xFF0F172A),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Glowing Animated Intelligence Orb inspired by modern SaaS aesthetic
-  Widget _buildCentralOrb(bool isDark, {double size = 130}) {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-      animation: Listenable.merge([_orbPulseController, _orbRotateController]),
-      builder: (context, child) {
-        final pulse = _orbPulseController.value;
-        final rotation = _orbRotateController.value * 2 * 3.1415926535;
-
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            // Outermost soft ambient glow
-            Container(
-              width: size * (1.35 + pulse * 0.15),
-              height: size * (1.35 + pulse * 0.15),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    const Color(0xFFEC4899).withValues(alpha: isDark ? 0.22 : 0.14),
-                    const Color(0xFF8B5CF6).withValues(alpha: isDark ? 0.12 : 0.08),
-                    Colors.transparent,
-                  ],
-                  stops: const [0.0, 0.55, 1.0],
-                ),
-              ),
-            ),
-            // Breathing aura ring
-            Container(
-              width: size * (1.1 + pulse * 0.08),
-              height: size * (1.1 + pulse * 0.08),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0xFFEC4899).withValues(alpha: 0.25 + pulse * 0.2),
-                  width: 1.5,
-                ),
-              ),
-            ),
-            // Main glowing orb with gradient
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    const Color(0xFFFCE7F3).withValues(alpha: isDark ? 0.8 : 0.95),
-                    const Color(0xFFF3E8FF).withValues(alpha: isDark ? 0.7 : 0.9),
-                    const Color(0xFFDDD6FE).withValues(alpha: isDark ? 0.6 : 0.85),
-                  ],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFEC4899).withValues(alpha: isDark ? 0.4 : 0.3),
-                    blurRadius: 28,
-                    spreadRadius: 2,
-                  ),
-                  BoxShadow(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: isDark ? 0.35 : 0.25),
-                    blurRadius: 36,
-                    spreadRadius: -4,
-                  ),
-                ],
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  // Rotating abstract neural core shape
-                  Transform.rotate(
-                    angle: rotation,
-                    child: Container(
-                      width: size * 0.55,
-                      height: size * 0.55,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFFF2E93), Color(0xFF8B5CF6), Color(0xFF38BDF8)],
-                        ),
-                        borderRadius: BorderRadius.circular(size * 0.22),
-                      ),
-                    ),
-                  ),
-                  // Inner core spark
-                  Container(
-                    width: size * 0.26,
-                    height: size * 0.26,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          blurRadius: 16,
-                          spreadRadius: 3,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-      ),
-    );
-  }
-
-  Widget _buildChatList(ThemeData theme, bool isDark) {
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-      itemCount: _messages.length + (_isSending ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (index == _messages.length && _isSending) {
-          return _buildTypingIndicator(isDark);
-        }
-        final msg = _messages[index];
-        return _buildMessageBubble(msg, isDark);
-      },
-    );
-  }
-
-  Widget _buildTypingIndicator(bool isDark) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: const BoxDecoration(
-              color: Color(0xFF6366F1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.psychology_rounded, size: 16, color: Colors.white),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF16192B) : Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isDark ? const Color(0xFF272C4C) : const Color(0xFFE2E8F0),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Thinking...',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF8B5CF6)),
-                ),
-                const SizedBox(width: 8),
-                _buildAnimatedDots(),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAnimatedDots() {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _dotsController,
-        builder: (context, child) {
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: List.generate(3, (index) {
-              final delay = index * 0.3;
-              final progress = (_dotsController.value - delay) % 1.0;
-              final scale = 0.5 + 0.5 * (1.0 - (progress - 0.5).abs() * 2).clamp(0.0, 1.0);
-
-              return Transform.scale(
-                scale: scale,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  width: 5,
-                  height: 5,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEC4899),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              );
-            }),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildMessageBubble(ChatMessage msg, bool isDark) {
-    final rawText = msg.text;
-
-    // Extract embedded candidate cards JSON if present
-    List<Map<String, dynamic>> candidateCards = [];
-    String displayText = rawText;
-    final cardMatch = RegExp(r'<!-- CANDIDATE_CARDS:(.*?) -->').firstMatch(rawText);
-    if (cardMatch != null) {
-      final jsonStr = cardMatch.group(1);
-      displayText = rawText.replaceAll(cardMatch.group(0)!, '').trim();
-      if (jsonStr != null && jsonStr.isNotEmpty) {
-        try {
-          final parsed = jsonDecode(jsonStr);
-          if (parsed is List) {
-            candidateCards = parsed.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          }
-        } catch (_) {}
+  List<Map<String, dynamic>> _extractCandidateCards(String rawText) {
+    final cardMatch =
+        RegExp(r'<!-- CANDIDATE_CARDS:(.*?) -->').firstMatch(rawText);
+    if (cardMatch == null) return const [];
+    final jsonStr = cardMatch.group(1);
+    if (jsonStr == null || jsonStr.isEmpty) return const [];
+    try {
+      final parsed = jsonDecode(jsonStr);
+      if (parsed is List) {
+        return parsed.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       }
-    }
+    } catch (_) {}
+    return const [];
+  }
 
-    if (candidateCards.isNotEmpty) {
-      // Strip redundant candidate list bullet points when cards are present
-      final candidateNames = candidateCards
-          .map((c) => (c['full_name'] ?? '').toString().toLowerCase().trim())
-          .where((n) => n.isNotEmpty)
-          .toList();
-      final lines = displayText.split('\n').where((l) {
-        final trimmed = l.trim();
-        final lower = trimmed.toLowerCase();
-        final isBullet = RegExp(r'^\s*(?:[-*•]|\d+\.)').hasMatch(trimmed);
-        if (isBullet && candidateNames.any((name) => lower.contains(name))) {
-          return false;
-        }
-        if (isBullet && (lower.contains('cgpa') || lower.contains('match score') || lower.contains('match'))) {
-          return false;
-        }
-        return !RegExp(r'^\s*(?:[-*•]|\d+\.)\s*(?:\*\*)?[^*:\n]+(?:\*\*)?\s*[-–—:,]').hasMatch(trimmed);
-      }).toList();
-      displayText = lines.join('\n').trim();
-      if (displayText.isEmpty) {
-        displayText = 'Found ${candidateCards.length} matching candidate(s):';
+  String _preprocessAgentMarkdown(String rawText) {
+    final cards = _extractCandidateCards(rawText);
+    var displayText = rawText
+        .replaceAll(RegExp(r'<!-- CANDIDATE_CARDS:.*? -->'), '')
+        .trim();
+    if (cards.isEmpty) return displayText;
+
+    final candidateNames = cards
+        .map((c) => (c['full_name'] ?? '').toString().toLowerCase().trim())
+        .where((n) => n.isNotEmpty)
+        .toList();
+    final lines = displayText.split('\n').where((l) {
+      final trimmed = l.trim();
+      final lower = trimmed.toLowerCase();
+      final isBullet = RegExp(r'^\s*(?:[-*•]|\d+\.)').hasMatch(trimmed);
+      if (isBullet && candidateNames.any((name) => lower.contains(name))) {
+        return false;
       }
-    }
-
-    if (msg.isMe) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: Container(
-          margin: const EdgeInsets.only(left: 48, bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFF6366F1),
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(20),
-              topRight: Radius.circular(20),
-              bottomLeft: Radius.circular(20),
-              bottomRight: Radius.circular(4),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF6366F1).withValues(alpha: 0.25),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                displayText,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 14,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                formatChatTimestamp(msg.time),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.7),
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // AI Message Bubble
-    final isNewMessage = !_animatedMessageIds.contains(msg.id);
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(right: 24, bottom: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // AI Header Badge
-            Row(
-              children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF6366F1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.psychology_rounded, size: 13, color: Colors.white),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Talent Scout',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-                  ),
-                ),
-                
-                const Spacer(),
-                IconButton(
-                  icon: Icon(
-                    Icons.copy_rounded,
-                    size: 14,
-                    color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                  ),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: displayText));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Copied to clipboard'),
-                        duration: Duration(seconds: 1),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            // Message Container (Long press on AI bubble to delete chat)
-            GestureDetector(
-              onLongPress: _showClearChatDialog,
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF151829) : Colors.white,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(4),
-                    topRight: Radius.circular(20),
-                    bottomLeft: Radius.circular(20),
-                    bottomRight: Radius.circular(20),
-                  ),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF262B48) : const Color(0xFFE2E8F0),
-                    width: 1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    isNewMessage
-                        ? RecruiterWordStreamText(
-                            fullText: displayText,
-                            style: TextStyle(
-                              fontSize: 13.8,
-                              height: 1.5,
-                              color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
-                            ),
-                            onWordEmitted: () => _scrollToBottom(animated: false),
-                            onComplete: () {
-                              if (mounted) {
-                                setState(() => _animatedMessageIds.add(msg.id));
-                              }
-                            },
-                          )
-                        : Text(
-                            displayText,
-                            style: TextStyle(
-                              fontSize: 13.8,
-                              height: 1.5,
-                              color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF1E293B),
-                            ),
-                          ),
-                    if (candidateCards.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      _buildCandidateCardsList(candidateCards, isDark),
-                    ],
-                    const SizedBox(height: 8),
-                    Text(
-                      formatChatTimestamp(msg.time),
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+      if (isBullet &&
+          (lower.contains('cgpa') ||
+              lower.contains('match score') ||
+              lower.contains('match'))) {
+        return false;
+      }
+      return !RegExp(
+              r'^\s*(?:[-*•]|\d+\.)\s*(?:\*\*)?[^*:\n]+(?:\*\*)?\s*[-–—:,]')
+          .hasMatch(trimmed);
+    }).toList();
+    displayText = lines.join('\n').trim();
+    return displayText.isEmpty
+        ? 'Found ${cards.length} matching candidate(s):'
+        : displayText;
   }
 
   Widget _buildCandidateCardsList(List<Map<String, dynamic>> cards, bool isDark) {
@@ -1264,7 +770,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
                   ),
                   icon: const Icon(Icons.compare_arrows_rounded, size: 14, color: Color(0xFF6366F1)),
                   label: const Text('Compare', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF6366F1))),
-                  onPressed: () => _sendMessage('Compare $name with the other matching candidates.'),
+                  onPressed: () => _chatKey.currentState?.sendPrompt('Compare $name with the other matching candidates.'),
                 ),
               ),
             ],
@@ -1285,7 +791,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
           onBack: () => Navigator.pop(context),
           onScheduleInterview: () {
             Navigator.pop(context);
-            _sendMessage('Schedule an interview for ${candidate.name}');
+            _chatKey.currentState?.sendPrompt('Schedule an interview for ${candidate.name}');
           },
           onSendMessage: () {
             Navigator.pop(context);
@@ -1293,215 +799,5 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
         ),
       );
     }
-  }
-
-  Widget _buildFloatingInputBar(ThemeData theme, bool isDark) {
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
-    return Container(
-      margin: EdgeInsets.fromLTRB(16, 0, 16, bottomPad > 0 ? bottomPad + 4 : 12),
-      padding: const EdgeInsets.fromLTRB(18, 4, 6, 4),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF16192E) : Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: isDark ? const Color(0xFF282C4B) : const Color(0xFFE2E8F0),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Input text area
-          Expanded(
-            child: TextField(
-              controller: _inputController,
-              minLines: 1,
-              maxLines: 4,
-              textInputAction: TextInputAction.send,
-              style: TextStyle(
-                fontSize: 14,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
-              ),
-              decoration: InputDecoration(
-                hintText: 'Type here...',
-                hintStyle: TextStyle(
-                  fontSize: 13.5,
-                  color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                ),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                errorBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                filled: false,
-                fillColor: Colors.transparent,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onSubmitted: (_) => _sendMessage(),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Send Button
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF8B5CF6).withValues(alpha: 0.35),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              icon: _isSending
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 20),
-              onPressed: _isSending ? null : () => _sendMessage(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Word-by-word streaming typewriter text widget with a glowing AI cursor
-class RecruiterWordStreamText extends StatefulWidget {
-  final String fullText;
-  final TextStyle? style;
-  final Duration wordDuration;
-  final VoidCallback? onWordEmitted;
-  final VoidCallback? onComplete;
-
-  const RecruiterWordStreamText({
-    super.key,
-    required this.fullText,
-    this.style,
-    this.wordDuration = const Duration(milliseconds: 28),
-    this.onWordEmitted,
-    this.onComplete,
-  });
-
-  @override
-  State<RecruiterWordStreamText> createState() => _RecruiterWordStreamTextState();
-}
-
-class _RecruiterWordStreamTextState extends State<RecruiterWordStreamText> {
-  late List<String> _tokens;
-  int _currentTokenIndex = 0;
-  Timer? _timer;
-  bool _isFinished = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _tokens = _tokenize(widget.fullText);
-    if (_tokens.isEmpty) {
-      _isFinished = true;
-    } else {
-      _startTimer();
-    }
-  }
-
-  List<String> _tokenize(String text) {
-    final pattern = RegExp(r'(\S+\s*)');
-    final matches = pattern.allMatches(text);
-    final result = matches.map((m) => m.group(0) ?? '').toList();
-    return result.isNotEmpty ? result : [text];
-  }
-
-  void _startTimer() {
-    _timer?.cancel();
-    _currentTokenIndex = 0;
-    _isFinished = false;
-
-    _timer = Timer.periodic(widget.wordDuration, (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (_currentTokenIndex < _tokens.length) {
-        setState(() {
-          _currentTokenIndex++;
-        });
-        widget.onWordEmitted?.call();
-      } else {
-        timer.cancel();
-        setState(() {
-          _isFinished = true;
-        });
-        widget.onComplete?.call();
-      }
-    });
-  }
-
-  void _finishImmediately() {
-    if (_isFinished) return;
-    _timer?.cancel();
-    setState(() {
-      _isFinished = true;
-      _currentTokenIndex = _tokens.length;
-    });
-    widget.onComplete?.call();
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_isFinished) {
-      return Text(widget.fullText, style: widget.style);
-    }
-
-    final visibleText = _tokens.sublist(0, _currentTokenIndex).join('');
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _finishImmediately,
-      child: RichText(
-        text: TextSpan(
-          style: widget.style,
-          children: [
-            TextSpan(text: visibleText),
-            TextSpan(
-              text: ' ▋',
-              style: TextStyle(
-                color: const Color(0xFF8B5CF6),
-                fontWeight: FontWeight.bold,
-                fontSize: (widget.style?.fontSize ?? 13.5) * 0.95,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
