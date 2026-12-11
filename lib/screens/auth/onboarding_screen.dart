@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../core/navigation/app_route.dart';
 import '../../core/motion/app_motion.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
@@ -51,9 +52,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   void _showForgotPasswordSheet() {
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -120,16 +120,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         if (result.status == AuthStatus.otpRequired &&
             result.tempToken != null) {
           if (mounted) {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) => OtpVerificationScreen(
-                  tempToken: result.tempToken!,
-                  onVerificationSuccess: () {
-                    Navigator.of(context).pop();
-                    widget.onLoginComplete();
-                  },
-                  onBackToLogin: () => Navigator.of(context).pop(),
-                ),
+            AppRoute.push(
+              context,
+              OtpVerificationScreen(
+                tempToken: result.tempToken!,
+                onVerificationSuccess: () {
+                  Navigator.of(context).pop();
+                  widget.onLoginComplete();
+                },
+                onBackToLogin: () => Navigator.of(context).pop(),
               ),
             );
           }

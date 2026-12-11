@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/navigation/app_route.dart';
 import '../services/recruiter_service.dart';
 import '../theme/app_colors.dart';
 import 'app_avatar.dart';
@@ -30,9 +31,8 @@ class RecruiterAIInsightModal extends StatefulWidget {
     VoidCallback? onViewResume,
     VoidCallback? onRecordRound,
   }) {
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => RecruiterAIInsightModal(
         driveId: driveId,

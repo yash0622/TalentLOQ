@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../services/drive_service.dart';
 import '../../services/application_visibility_state.dart';
@@ -105,13 +106,11 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                 borderRadius: BorderRadius.circular(16),
                 onTap: () {
                   if (driveId.isNotEmpty) {
-                    Navigator.push(
+                    AppRoute.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => CompanyDetailScreen(
-                          listingId: driveId,
-                          initialData: drive,
-                        ),
+                      CompanyDetailScreen(
+                        listingId: driveId,
+                        initialData: drive,
                       ),
                     );
                   }

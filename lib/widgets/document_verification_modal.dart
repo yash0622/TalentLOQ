@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/navigation/app_route.dart';
 import '../services/recruiter_service.dart';
 import '../theme/app_colors.dart';
 import '../utils/document_viewer_helper.dart';
@@ -33,9 +34,8 @@ class DocumentVerificationModal extends StatefulWidget {
     String? fileUrl,
     Map<String, dynamic>? initialData,
   }) {
-    return showModalBottomSheet<bool>(
+    return AppRoute.showBottomSheet<bool>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => DocumentVerificationModal(
         documentId: documentId,

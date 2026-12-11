@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
@@ -183,14 +184,12 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     final companyName = (item['company_name'] ?? 'Company').toString();
     final interviewJob = (item['interview_job'] ?? item['drive_title'] ?? 'Role').toString();
 
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => ApplicantsScreen(
-          listingId: listingId,
-          companyName: companyName,
-          interviewJob: interviewJob,
-        ),
+      ApplicantsScreen(
+        listingId: listingId,
+        companyName: companyName,
+        interviewJob: interviewJob,
       ),
     );
   }
@@ -201,15 +200,13 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     final driveTitle = (item['drive_title'] ?? item['interview_job'] ?? 'Role').toString();
     final reqSkills = List<String>.from(item['extracted_required_skills'] ?? item['required_skills'] ?? []);
 
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => MatchingStudentsScreen(
-          driveId: driveId,
-          companyName: companyName,
-          driveTitle: driveTitle,
-          requiredSkills: reqSkills,
-        ),
+      MatchingStudentsScreen(
+        driveId: driveId,
+        companyName: companyName,
+        driveTitle: driveTitle,
+        requiredSkills: reqSkills,
       ),
     );
   }
@@ -239,9 +236,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     final currentItem = Map<String, dynamic>.from(item);
     final driveId = (item['drive_id'] ?? item['listing_id'] ?? '').toString();
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (bottomSheetContext) {
         final theme = Theme.of(bottomSheetContext);
@@ -552,9 +548,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -625,9 +620,8 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
     String selectedOutcome = 'passed';
     final feedbackCtrl = TextEditingController();
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1414,15 +1408,13 @@ class _CompanyPortalScreenState extends State<CompanyPortalScreen> with SingleTi
                   child: TextButton.icon(
                     onPressed: () {
                       final candidate = _applicantToCandidate(item);
-                      Navigator.push(
+                      AppRoute.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (_) => CandidateDetailScreen(
-                            candidate: candidate,
-                            onBack: () => Navigator.pop(context),
-                            onScheduleInterview: widget.onScheduleInterview,
-                            onSendMessage: () {},
-                          ),
+                        CandidateDetailScreen(
+                          candidate: candidate,
+                          onBack: () => Navigator.pop(context),
+                          onScheduleInterview: widget.onScheduleInterview,
+                          onSendMessage: () {},
                         ),
                       );
                     },

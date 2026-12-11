@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../core/navigation/app_route.dart';
 import 'auth_service.dart';
 import 'token_storage_service.dart';
 import '../screens/profile/profile_applications_screen.dart';
@@ -237,13 +238,16 @@ class NotificationService {
       return;
     }
 
+    final navCtx = navState.context;
+    if (!navCtx.mounted) return;
     switch (type) {
       case 'drive_published':
       case 'company_published':
       case 'deadline_reminder':
         navState.push(
-          MaterialPageRoute(
-            builder: (_) => const Scaffold(
+          AppRoute.build(
+            navCtx,
+            const Scaffold(
               body: JobsSectionScreen(),
             ),
           ),
@@ -256,8 +260,9 @@ class NotificationService {
       case 'offer':
       case 'offer_recorded':
         navState.push(
-          MaterialPageRoute(
-            builder: (_) => ProfileApplicationsScreen(
+          AppRoute.build(
+            navCtx,
+            ProfileApplicationsScreen(
               onSelectJob: (_) {},
             ),
           ),
@@ -267,8 +272,9 @@ class NotificationService {
       case 'chat_message':
       case 'new_message':
         navState.push(
-          MaterialPageRoute(
-            builder: (_) => MessagesListScreen(
+          AppRoute.build(
+            navCtx,
+            MessagesListScreen(
               onSelectConversation: (_) {},
             ),
           ),
@@ -279,8 +285,9 @@ class NotificationService {
       case 'document_verified':
       case 'document_rejected':
         navState.push(
-          MaterialPageRoute(
-            builder: (_) => const DocumentVerificationScreen(),
+          AppRoute.build(
+            navCtx,
+            const DocumentVerificationScreen(),
           ),
         );
         break;

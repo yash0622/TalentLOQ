@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../theme/app_colors.dart';
 import '../../services/token_storage_service.dart';
 import '../../network/api_client.dart';
@@ -402,10 +403,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const DocumentVerificationScreen()),
-                        );
+                        await AppRoute.push(context, const DocumentVerificationScreen());
                         _loadProfile();
                       },
                       icon: const Icon(Icons.document_scanner_rounded, size: 18),

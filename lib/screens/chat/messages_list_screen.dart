@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
@@ -200,9 +201,8 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
     List<dynamic> realDrives = [];
     bool isLoading = true;
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (bottomSheetCtx) {
         return StatefulBuilder(

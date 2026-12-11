@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../core/navigation/app_route.dart';
 import 'edit_profile_screen.dart';
 import 'document_verification_screen.dart';
 import '../info/about_us_screen.dart';
@@ -493,8 +494,9 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
+      isScrollControlled: false,
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -780,8 +782,9 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     final sourceDoc = (fieldMeta?['source'] ?? provenance?['source'] ?? provenance?['source_document_type'] ?? 'Academic Marksheet / Certificate').toString();
     final verifiedAt = (provenance?['verified_at'] ?? '').toString();
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
+      isScrollControlled: false,
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -905,8 +908,9 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
+      isScrollControlled: false,
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -1025,8 +1029,9 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
+      isScrollControlled: false,
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -1271,10 +1276,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
   }
 
   Future<void> _showEditProfileModal() async {
-    final updated = await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const EditProfileScreen()),
-    );
+    final updated = await AppRoute.push(context, const EditProfileScreen());
     if (updated == true) {
       _loadProfile();
     }
@@ -2078,10 +2080,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
           // 3. Document Verification Card
           InkWell(
             onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const DocumentVerificationScreen()),
-              );
+              await AppRoute.push(context, const DocumentVerificationScreen());
               _loadProfile();
             },
             borderRadius: BorderRadius.circular(14),
@@ -2135,10 +2134,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
                   ),
                   IconButton(
                     onPressed: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (context) => const DocumentVerificationScreen()),
-                      );
+                      await AppRoute.push(context, const DocumentVerificationScreen());
                       _loadProfile();
                     },
                     icon: const Icon(Icons.file_upload_outlined, color: AppColors.lightPrimary, size: 22),
@@ -2158,12 +2154,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
               children: [
                 TextButton(
                   onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const AboutUsScreen(),
-                      ),
-                    );
+                    AppRoute.push(context, const AboutUsScreen());
                   },
                   child: Text(
                     'About',
@@ -2181,12 +2172,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
                 ),
                 TextButton(
                   onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const PrivacyPolicyScreen(),
-                      ),
-                    );
+                    AppRoute.push(context, const PrivacyPolicyScreen());
                   },
                   child: Text(
                     'Privacy',
@@ -2204,12 +2190,7 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
                 ),
                 TextButton(
                   onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const TermsConditionsScreen(),
-                      ),
-                    );
+                    AppRoute.push(context, const TermsConditionsScreen());
                   },
                   child: Text(
                     'Terms',

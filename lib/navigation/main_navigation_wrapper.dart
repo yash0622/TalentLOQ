@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import '../core/motion/app_motion.dart';
+import '../core/navigation/app_route.dart';
 import '../network/api_client.dart';
 import '../utils/jwt_decoder_util.dart';
 import 'package:flutter/material.dart';
@@ -303,80 +304,92 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
 
     Widget content;
 
-    // 2. Sub-screen Overlays
+    // 2. Sub-screen Overlays (KeyedSubtree preserves smooth AppAnimatedSwitcher transitions)
     if (_showApplicationSuccess && _selectedJob != null) {
-      content = ApplicationSuccessScreen(
-        job: _selectedJob!,
-        onViewApplications: () {
-          setState(() {
-            _showApplicationSuccess = false;
-            _selectedJob = null;
-            _currentTab = 3; // Profile & Applications tab
-          });
-        },
-        onReturnHome: () {
-          setState(() {
-            _showApplicationSuccess = false;
-            _selectedJob = null;
-            _currentTab = 0; // Dashboard tab
-          });
-        },
+      content = KeyedSubtree(
+        key: const ValueKey('overlay_application_success'),
+        child: ApplicationSuccessScreen(
+          job: _selectedJob!,
+          onViewApplications: () {
+            setState(() {
+              _showApplicationSuccess = false;
+              _selectedJob = null;
+              _currentTab = 3; // Profile & Applications tab
+            });
+          },
+          onReturnHome: () {
+            setState(() {
+              _showApplicationSuccess = false;
+              _selectedJob = null;
+              _currentTab = 0; // Dashboard tab
+            });
+          },
+        ),
       );
     } else if (_showInterviewScheduler) {
-      content = InterviewSchedulingScreen(
-        candidate: _selectedCandidate,
-        onBack: () => setState(() => _showInterviewScheduler = false),
-        onBookedSuccess: () => setState(() {
-          _showInterviewScheduler = false;
-          _selectedCandidate = null;
-        }),
+      content = KeyedSubtree(
+        key: const ValueKey('overlay_interview_scheduler'),
+        child: InterviewSchedulingScreen(
+          candidate: _selectedCandidate,
+          onBack: () => setState(() => _showInterviewScheduler = false),
+          onBookedSuccess: () => setState(() {
+            _showInterviewScheduler = false;
+            _selectedCandidate = null;
+          }),
+        ),
       );
     } else if (_selectedJob != null) {
-      content = JobDetailsScreen(
-        job: _selectedJob!,
-        onBack: () => setState(() => _selectedJob = null),
-        onApplySuccess: () {
-          setState(() {
-            _showApplicationSuccess = true;
-          });
-        },
+      content = KeyedSubtree(
+        key: ValueKey('overlay_job_${_selectedJob!.id}'),
+        child: JobDetailsScreen(
+          job: _selectedJob!,
+          onBack: () => setState(() => _selectedJob = null),
+          onApplySuccess: () {
+            setState(() {
+              _showApplicationSuccess = true;
+            });
+          },
+        ),
       );
     } else if (_selectedCandidate != null) {
-      content = CandidateDetailScreen(
-        candidate: _selectedCandidate!,
-        onBack: () => setState(() => _selectedCandidate = null),
-        onScheduleInterview: () {
-          setState(() {
-            _showInterviewScheduler = true;
-          });
-        },
-        onSendMessage: () {
-          Conversation? conv;
-          try {
-            conv = MockData.conversations.firstWhere(
-              (c) => c.partnerName.toLowerCase().contains(
-                _selectedCandidate!.name.toLowerCase(),
-              ),
-            );
-          } catch (_) {
-            conv = Conversation(
-              id: 'conv-${DateTime.now().millisecondsSinceEpoch}',
-              partnerName: _selectedCandidate!.name,
-              partnerRole: _selectedCandidate!.roleTitle,
-              avatarUrl: _selectedCandidate!.avatarUrl,
-              lastMessage:
-                  'Conversation started with ${_selectedCandidate!.name}',
-              time: 'Just now',
-              unreadCount: 0,
-              isOnline: true,
-            );
-            MockData.conversations.insert(0, conv);
-          }
-          setState(() {
-            _selectedCandidate = null;
-            _selectedConversation = conv;
-          });
-        },
+      content = KeyedSubtree(
+        key: ValueKey('overlay_candidate_${_selectedCandidate!.id}'),
+        child: CandidateDetailScreen(
+          candidate: _selectedCandidate!,
+          onBack: () => setState(() => _selectedCandidate = null),
+          onScheduleInterview: () {
+            setState(() {
+              _showInterviewScheduler = true;
+            });
+          },
+          onSendMessage: () {
+            Conversation? conv;
+            try {
+              conv = MockData.conversations.firstWhere(
+                (c) => c.partnerName.toLowerCase().contains(
+                  _selectedCandidate!.name.toLowerCase(),
+                ),
+              );
+            } catch (_) {
+              conv = Conversation(
+                id: 'conv-${DateTime.now().millisecondsSinceEpoch}',
+                partnerName: _selectedCandidate!.name,
+                partnerRole: _selectedCandidate!.roleTitle,
+                avatarUrl: _selectedCandidate!.avatarUrl,
+                lastMessage:
+                    'Conversation started with ${_selectedCandidate!.name}',
+                time: 'Just now',
+                unreadCount: 0,
+                isOnline: true,
+              );
+              MockData.conversations.insert(0, conv);
+            }
+            setState(() {
+              _selectedCandidate = null;
+              _selectedConversation = conv;
+            });
+          },
+        ),
       );
     } else if (_selectedConversation != null) {
       final isRecruiterAi = _isRecruiterMode &&
@@ -386,23 +399,29 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
            _selectedConversation!.partnerName.toLowerCase().contains('talent'));
 
       if (isRecruiterAi) {
-        content = RecruiterAiScreen(
-          conversation: _selectedConversation!,
-          onBack: () => setState(() => _selectedConversation = null),
-          onSelectCandidate: (cand) => setState(() {
-            _selectedConversation = null;
-            _selectedCandidate = cand;
-          }),
-          onScheduleCandidate: (cand) => setState(() {
-            _selectedConversation = null;
-            _selectedCandidate = cand;
-            _showInterviewScheduler = true;
-          }),
+        content = KeyedSubtree(
+          key: ValueKey('overlay_recruiter_ai_${_selectedConversation!.id}'),
+          child: RecruiterAiScreen(
+            conversation: _selectedConversation!,
+            onBack: () => setState(() => _selectedConversation = null),
+            onSelectCandidate: (cand) => setState(() {
+              _selectedConversation = null;
+              _selectedCandidate = cand;
+            }),
+            onScheduleCandidate: (cand) => setState(() {
+              _selectedConversation = null;
+              _selectedCandidate = cand;
+              _showInterviewScheduler = true;
+            }),
+          ),
         );
       } else {
-        content = ChatInterfaceScreen(
-          conversation: _selectedConversation!,
-          onBack: () => setState(() => _selectedConversation = null),
+        content = KeyedSubtree(
+          key: ValueKey('overlay_chat_${_selectedConversation!.id}'),
+          child: ChatInterfaceScreen(
+            conversation: _selectedConversation!,
+            onBack: () => setState(() => _selectedConversation = null),
+          ),
         );
       }
     } else {
@@ -410,22 +429,25 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
       final bottomInset = MediaQuery.paddingOf(context).bottom;
 
       // 3. Main Scaffold with True Floating Dock (No bottomNavigationBar slot!)
-      content = Scaffold(
-        key: _scaffoldKey,
-        endDrawer: _buildEndDrawer(context, theme, isDark),
-        appBar: _buildAppBar(context, theme, isDark),
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: _buildCurrentTabBody(),
-            ),
-            Positioned(
-              left: 20,
-              right: 20,
-              bottom: bottomInset > 0 ? bottomInset + 8 : 16,
-              child: _buildFloatingBottomDock(context, isDark),
-            ),
-          ],
+      content = KeyedSubtree(
+        key: const ValueKey('main_scaffold'),
+        child: Scaffold(
+          key: _scaffoldKey,
+          endDrawer: _buildEndDrawer(context, theme, isDark),
+          appBar: _buildAppBar(context, theme, isDark),
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: _buildCurrentTabBody(),
+              ),
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: bottomInset > 0 ? bottomInset + 8 : 16,
+                child: _buildFloatingBottomDock(context, isDark),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -436,7 +458,10 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
         if (didPop) return;
         _handleBackAction();
       },
-      child: content,
+      child: AppAnimatedSwitcher(
+        duration: AppMotion.fast,
+        child: content,
+      ),
     );
   }
 
@@ -544,11 +569,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
             actions: [
               NotificationBellIcon(
                 onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const NotificationInboxScreen(),
-                    ),
-                  );
+                  AppRoute.push(context, const NotificationInboxScreen());
                 },
               ),
               const SizedBox(width: 8),
@@ -684,60 +705,65 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
 
   Widget _buildCurrentTabBody() {
     if (_isRecruiterMode) {
-      switch (_currentTab) {
-        case 0:
-          return CompanyPortalScreen(
+      final idx = _currentTab.clamp(0, 3);
+      return IndexedStack(
+        key: const ValueKey('recruiter_tabs'),
+        index: idx,
+        children: [
+          CompanyPortalScreen(
+            key: const PageStorageKey('recruiter_portal_tab'),
             onSelectCandidate: (cand) =>
                 setState(() => _selectedCandidate = cand),
             onScheduleInterview: () =>
                 setState(() => _showInterviewScheduler = true),
-          );
-        case 1:
-          return RecruiterDashboardScreen(
-            onOpenDrawer: () => Scaffold.of(context).openEndDrawer(),
-          );
-        case 2:
-          return MessagesListScreen(
+          ),
+          RecruiterDashboardScreen(
+            key: const PageStorageKey('recruiter_dashboard_tab'),
+            onOpenDrawer: () => _scaffoldKey.currentState?.openEndDrawer(),
+          ),
+          MessagesListScreen(
+            key: const PageStorageKey('recruiter_messages_tab'),
             isRecruiter: true,
             onSelectConversation: (conv) =>
                 setState(() => _selectedConversation = conv),
-          );
-        case 3:
-          return InterviewSchedulingScreen(
+          ),
+          InterviewSchedulingScreen(
+            key: const PageStorageKey('recruiter_schedule_tab'),
             showAppBar: false,
             onBack: () => setState(() => _currentTab = 0),
             onBookedSuccess: () => setState(() => _currentTab = 0),
-          );
-        default:
-          return const SizedBox.shrink();
-      }
-    } else {
-      switch (_currentTab) {
-        case 0:
-          return StudentDashboardScreen(
-            onSelectJob: (job) => setState(() => _selectedJob = job),
-            onViewAllJobs: () => setState(() => _currentTab = 1),
-            onViewMessages: () => setState(() => _currentTab = 2),
-            onViewApplications: () => setState(() => _currentTab = 1),
-            onScheduleInterview: () =>
-                setState(() => _showInterviewScheduler = true),
-          );
-        case 1:
-          return const JobsSectionScreen();
-        case 2:
-          return MessagesListScreen(
-            isRecruiter: false,
-            onSelectConversation: (conv) =>
-                setState(() => _selectedConversation = conv),
-          );
-        case 3:
-          return ProfileApplicationsScreen(
-            onSelectJob: (job) => setState(() => _selectedJob = job),
-          );
-        default:
-          return const SizedBox.shrink();
-      }
+          ),
+        ],
+      );
     }
+
+    final idx = _currentTab.clamp(0, 3);
+    return IndexedStack(
+      key: const ValueKey('student_tabs'),
+      index: idx,
+      children: [
+        StudentDashboardScreen(
+          key: const PageStorageKey('student_dashboard_tab'),
+          onSelectJob: (job) => setState(() => _selectedJob = job),
+          onViewAllJobs: () => setState(() => _currentTab = 1),
+          onViewMessages: () => setState(() => _currentTab = 2),
+          onViewApplications: () => setState(() => _currentTab = 1),
+          onScheduleInterview: () =>
+              setState(() => _showInterviewScheduler = true),
+        ),
+        const JobsSectionScreen(key: PageStorageKey('student_jobs_tab')),
+        MessagesListScreen(
+          key: const PageStorageKey('student_messages_tab'),
+          isRecruiter: false,
+          onSelectConversation: (conv) =>
+              setState(() => _selectedConversation = conv),
+        ),
+        ProfileApplicationsScreen(
+          key: const PageStorageKey('student_profile_tab'),
+          onSelectJob: (job) => setState(() => _selectedJob = job),
+        ),
+      ],
+    );
   }
 
   Widget _buildEndDrawer(BuildContext context, ThemeData theme, bool isDark) {
@@ -889,11 +915,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                     trailing: Icon(Icons.chevron_right_rounded, color: textSecondary, size: 20),
                     onTap: () {
                       Navigator.of(context).pop();
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const NotificationSettingsScreen(),
-                        ),
-                      );
+                      AppRoute.push(context, const NotificationSettingsScreen());
                     },
                   ),
 
@@ -955,12 +977,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                       ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const DocumentVerificationScreen(),
-                          ),
-                        );
+                        AppRoute.push(context, const DocumentVerificationScreen());
                       },
                     ),
                     ListTile(
@@ -1002,12 +1019,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                       ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const EditProfileScreen(),
-                          ),
-                        );
+                        AppRoute.push(context, const EditProfileScreen());
                       },
                     ),
 
@@ -1071,12 +1083,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                       ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const AboutUsScreen(),
-                          ),
-                        );
+                        AppRoute.push(context, const AboutUsScreen());
                       },
                     ),
                     ListTile(
@@ -1118,12 +1125,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                       ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const PrivacyPolicyScreen(),
-                          ),
-                        );
+                        AppRoute.push(context, const PrivacyPolicyScreen());
                       },
                     ),
                     ListTile(
@@ -1165,12 +1167,7 @@ class _MainNavigationWrapperState extends State<MainNavigationWrapper> {
                       ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const TermsConditionsScreen(),
-                          ),
-                        );
+                        AppRoute.push(context, const TermsConditionsScreen());
                       },
                     ),
 

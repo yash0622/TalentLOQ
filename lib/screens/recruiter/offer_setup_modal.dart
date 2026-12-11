@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../services/drive_service.dart';
 import '../../theme/app_colors.dart';
 
@@ -29,9 +30,8 @@ class OfferSetupModal extends StatefulWidget {
     required String roleTitle,
     Map<String, dynamic>? initialOfferData,
   }) {
-    return showModalBottomSheet<bool>(
+    return AppRoute.showBottomSheet<bool>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => OfferSetupModal(
         driveId: driveId,

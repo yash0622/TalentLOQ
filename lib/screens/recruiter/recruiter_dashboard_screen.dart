@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:talentloq/models/models.dart';
+import '../../core/navigation/app_route.dart';
 import '../../services/recruiter_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/skeleton_widgets.dart';
@@ -41,25 +42,15 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   }
 
   void _openAddForm() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => AddCompanyForm(onSuccess: _fetchStats),
-      ),
-    );
+    AppRoute.push(context, AddCompanyForm(onSuccess: _fetchStats));
   }
 
   void _openMyListings() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const MyListingsScreen(),
-      ),
-    );
+    AppRoute.push(context, const MyListingsScreen());
   }
 
   Future<void> _showStudentsModal() async {
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
@@ -192,9 +183,8 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   }
 
   Future<void> _showPlacementOffersModal() async {
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -629,26 +619,22 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
                         unreadCount: 0,
                         isOnline: true,
                       );
-                      Navigator.push(
+                      AppRoute.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (_) => RecruiterAiScreen(
-                            conversation: aiConv,
-                            onBack: () => Navigator.pop(context),
-                            onSelectCandidate: (cand) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => CandidateDetailScreen(
-                                    candidate: cand,
-                                    onBack: () => Navigator.pop(context),
-                                    onScheduleInterview: () => Navigator.pop(context),
-                                    onSendMessage: () => Navigator.pop(context),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                        RecruiterAiScreen(
+                          conversation: aiConv,
+                          onBack: () => Navigator.pop(context),
+                          onSelectCandidate: (cand) {
+                            AppRoute.push(
+                              context,
+                              CandidateDetailScreen(
+                                candidate: cand,
+                                onBack: () => Navigator.pop(context),
+                                onScheduleInterview: () => Navigator.pop(context),
+                                onSendMessage: () => Navigator.pop(context),
+                              ),
+                            );
+                          },
                         ),
                       );
                     },

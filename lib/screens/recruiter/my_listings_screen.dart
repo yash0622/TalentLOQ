@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../services/recruiter_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/skeleton_widgets.dart';
@@ -51,13 +52,11 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
   }
 
   void _openForm({Map<String, dynamic>? listing}) {
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => AddCompanyForm(
-          initialListing: listing,
-          onSuccess: _fetchListings,
-        ),
+      AddCompanyForm(
+        initialListing: listing,
+        onSuccess: _fetchListings,
       ),
     );
   }
@@ -67,14 +66,12 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
     final companyName = (item['company_name'] ?? 'Company').toString();
     final interviewJob = (item['interview_job'] ?? item['drive_title'] ?? 'Role').toString();
 
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => ApplicantsScreen(
-          listingId: listingId,
-          companyName: companyName,
-          interviewJob: interviewJob,
-        ),
+      ApplicantsScreen(
+        listingId: listingId,
+        companyName: companyName,
+        interviewJob: interviewJob,
       ),
     );
   }
@@ -85,15 +82,13 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
     final driveTitle = (item['drive_title'] ?? item['interview_job'] ?? 'Role').toString();
     final reqSkills = List<String>.from(item['extracted_required_skills'] ?? item['required_skills'] ?? []);
 
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => MatchingStudentsScreen(
-          driveId: driveId,
-          companyName: companyName,
-          driveTitle: driveTitle,
-          requiredSkills: reqSkills,
-        ),
+      MatchingStudentsScreen(
+        driveId: driveId,
+        companyName: companyName,
+        driveTitle: driveTitle,
+        requiredSkills: reqSkills,
       ),
     );
   }

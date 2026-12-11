@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../models/models.dart';
 import '../../services/recruiter_service.dart';
@@ -95,26 +96,24 @@ class _MatchingStudentsScreenState extends State<MatchingStudentsScreen> {
 
   void _openCandidateDetail(Map<String, dynamic> item) {
     final candidate = _createCandidate(item);
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => CandidateDetailScreen(
-          candidate: candidate,
-          onBack: () => Navigator.pop(context),
-          onScheduleInterview: () {
-            Navigator.pop(context);
-            _selectForInterview(item);
-          },
-          onSendMessage: () {
-            Navigator.pop(context);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Opening chat with ${candidate.name}...'),
-                duration: const Duration(seconds: 2),
-              ),
-            );
-          },
-        ),
+      CandidateDetailScreen(
+        candidate: candidate,
+        onBack: () => Navigator.pop(context),
+        onScheduleInterview: () {
+          Navigator.pop(context);
+          _selectForInterview(item);
+        },
+        onSendMessage: () {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Opening chat with ${candidate.name}...'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        },
       ),
     );
   }
@@ -129,38 +128,35 @@ class _MatchingStudentsScreenState extends State<MatchingStudentsScreen> {
   void _selectForInterview(Map<String, dynamic> item) {
     final candidate = _createCandidate(item);
 
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => InterviewSchedulingScreen(
-          candidate: candidate,
-          onBack: () => Navigator.pop(context),
-          onBookedSuccess: () {
-            Navigator.pop(context);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Row(
-                  children: [
-                    const Icon(Icons.check_circle_rounded, color: Colors.white),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text('Interview scheduled successfully for ${candidate.name}!'),
-                    ),
-                  ],
-                ),
+      InterviewSchedulingScreen(
+        candidate: candidate,
+        onBack: () => Navigator.pop(context),
+        onBookedSuccess: () {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.check_circle_rounded, color: Colors.white),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Interview scheduled successfully for ${candidate.name}!'),
+                  ),
+                ],
+              ),
                 backgroundColor: AppColors.success,
               ),
             );
           },
         ),
-      ),
-    );
+      );
   }
 
   void _showRequiredSkillsModal(BuildContext context) {
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (modalContext) {
         final theme = Theme.of(modalContext);

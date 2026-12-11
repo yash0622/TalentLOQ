@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../services/drive_service.dart';
 import '../../services/application_visibility_state.dart';
@@ -41,20 +42,18 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     final studentId = (item['student_id'] ?? '').toString();
     final candidateName = (item['student_name'] ?? 'Candidate').toString();
 
-    Navigator.push(
+    AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => OfferDetailsScreen(
-          drive: drive,
-          status: st,
-          offerDetails: offerDetails,
-          studentId: studentId,
-          candidateName: candidateName,
-          isRecruiter: false,
-          onOfferActionCompleted: () {
-            if (mounted) _pagingController.refresh();
-          },
-        ),
+      OfferDetailsScreen(
+        drive: drive,
+        status: st,
+        offerDetails: offerDetails,
+        studentId: studentId,
+        candidateName: candidateName,
+        isRecruiter: false,
+        onOfferActionCompleted: () {
+          if (mounted) _pagingController.refresh();
+        },
       ),
     ).then((_) {
       if (mounted) _pagingController.refresh();

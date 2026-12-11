@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
@@ -376,14 +377,12 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                                 ),
                                 child: InkWell(
                                   onTap: () {
-                                    Navigator.push(
+                                    AppRoute.push(
                                       context,
-                                      MaterialPageRoute(
-                                        builder: (_) => CompanyDetailScreen(
-                                          listingId: (drive['drive_id'] ?? drive['listing_id']).toString(),
-                                          initialData: drive,
-                                          onNavigateToProfile: () => widget.onViewApplications?.call(),
-                                        ),
+                                      CompanyDetailScreen(
+                                        listingId: (drive['drive_id'] ?? drive['listing_id']).toString(),
+                                        initialData: drive,
+                                        onNavigateToProfile: () => widget.onViewApplications?.call(),
                                       ),
                                     );
                                   },
@@ -528,9 +527,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => Container(
         padding: const EdgeInsets.all(24),

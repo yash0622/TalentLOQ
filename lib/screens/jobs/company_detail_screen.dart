@@ -314,16 +314,19 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primaryLightBg,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: const Icon(
-                                        Icons.business_rounded,
-                                        color: AppColors.lightPrimary,
-                                        size: 28,
+                                    Hero(
+                                      tag: 'drive-logo-${widget.listingId}',
+                                      child: Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primaryLightBg,
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: const Icon(
+                                          Icons.business_rounded,
+                                          color: AppColors.lightPrimary,
+                                          size: 28,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 14),

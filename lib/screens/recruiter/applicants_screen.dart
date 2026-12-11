@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:open_filex/open_filex.dart';
+import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../network/api_client.dart';
 import '../../services/recruiter_service.dart';
@@ -203,9 +204,8 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
     final currentRound = (app['current_round'] ?? 0).toString();
     final finalOutcome = (app['final_outcome'] ?? app['status'] ?? 'applied').toString().replaceAll('_', ' ').toUpperCase();
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
         final theme = Theme.of(sheetCtx);
@@ -324,14 +324,12 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                       jobTitle: widget.interviewJob,
                       onViewResume: () => _openResumeViewer(context, app),
                       onRecordRound: () {
-                        Navigator.push(
+                        AppRoute.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => RoundResultScreen(
-                              driveId: widget.listingId,
-                              applicantData: app,
-                              onUpdated: () => _pagingController.refresh(),
-                            ),
+                          RoundResultScreen(
+                            driveId: widget.listingId,
+                            applicantData: app,
+                            onUpdated: () => _pagingController.refresh(),
                           ),
                         );
                       },
@@ -367,14 +365,12 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () {
                         Navigator.pop(sheetCtx);
-                        Navigator.push(
+                        AppRoute.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => RoundResultScreen(
-                              driveId: widget.listingId,
-                              applicantData: app,
-                              onUpdated: () => _pagingController.refresh(),
-                            ),
+                          RoundResultScreen(
+                            driveId: widget.listingId,
+                            applicantData: app,
+                            onUpdated: () => _pagingController.refresh(),
                           ),
                         );
                       },
@@ -468,14 +464,12 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
           IconButton(
             icon: const Icon(Icons.auto_awesome_rounded, color: AppColors.lightPrimary),
             onPressed: () {
-              Navigator.push(
+              AppRoute.push(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => TalentComparisonScreen(
-                    driveId: widget.listingId,
-                    companyName: widget.companyName,
-                    interviewJob: widget.interviewJob,
-                  ),
+                TalentComparisonScreen(
+                  driveId: widget.listingId,
+                  companyName: widget.companyName,
+                  interviewJob: widget.interviewJob,
                 ),
               );
             },
@@ -550,14 +544,12 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                         width: double.infinity,
                         child: ElevatedButton.icon(
                           onPressed: () {
-                            Navigator.push(
+                            AppRoute.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => TalentComparisonScreen(
-                                  driveId: widget.listingId,
-                                  companyName: widget.companyName,
-                                  interviewJob: widget.interviewJob,
-                                ),
+                              TalentComparisonScreen(
+                                driveId: widget.listingId,
+                                companyName: widget.companyName,
+                                interviewJob: widget.interviewJob,
                               ),
                             );
                           },
@@ -738,14 +730,12 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                                         jobTitle: widget.interviewJob,
                                         onViewResume: () => _openResumeViewer(context, app),
                                         onRecordRound: () {
-                                          Navigator.push(
+                                          AppRoute.push(
                                             context,
-                                            MaterialPageRoute(
-                                              builder: (_) => RoundResultScreen(
-                                                driveId: widget.listingId,
-                                                applicantData: app,
-                                                onUpdated: () => _pagingController.refresh(),
-                                              ),
+                                            RoundResultScreen(
+                                              driveId: widget.listingId,
+                                              applicantData: app,
+                                              onUpdated: () => _pagingController.refresh(),
                                             ),
                                           );
                                         },
@@ -809,14 +799,12 @@ class _ApplicantsScreenState extends State<ApplicantsScreen> {
                                 Expanded(
                                   child: ElevatedButton(
                                     onPressed: () {
-                                      Navigator.push(
+                                      AppRoute.push(
                                         context,
-                                        MaterialPageRoute(
-                                          builder: (_) => RoundResultScreen(
-                                            driveId: widget.listingId,
-                                            applicantData: app,
-                                            onUpdated: () => _pagingController.refresh(),
-                                          ),
+                                        RoundResultScreen(
+                                          driveId: widget.listingId,
+                                          applicantData: app,
+                                          onUpdated: () => _pagingController.refresh(),
                                         ),
                                       );
                                     },

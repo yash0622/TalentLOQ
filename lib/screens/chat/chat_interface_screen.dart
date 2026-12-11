@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
+import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
@@ -320,10 +321,9 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> with TickerPr
       salaryText = '$minLpa+ LPA';
     }
 
-    showModalBottomSheet(
+    AppRoute.showBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      isScrollControlled: true,
       builder: (ctx) => Container(
         padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(

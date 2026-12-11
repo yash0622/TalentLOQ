@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:talentloq/models/models.dart';
 
+import '../../core/navigation/app_route.dart';
 import '../../core/motion/app_motion.dart';
 import '../../mock_data/mock_data.dart';
 import '../../services/chat_service.dart';
@@ -1256,20 +1257,18 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen>
     if (widget.onSelectCandidate != null) {
       widget.onSelectCandidate!(candidate);
     } else {
-      Navigator.push(
+      AppRoute.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => CandidateDetailScreen(
-            candidate: candidate,
-            onBack: () => Navigator.pop(context),
-            onScheduleInterview: () {
-              Navigator.pop(context);
-              _sendMessage('Schedule an interview for ${candidate.name}');
-            },
-            onSendMessage: () {
-              Navigator.pop(context);
-            },
-          ),
+        CandidateDetailScreen(
+          candidate: candidate,
+          onBack: () => Navigator.pop(context),
+          onScheduleInterview: () {
+            Navigator.pop(context);
+            _sendMessage('Schedule an interview for ${candidate.name}');
+          },
+          onSendMessage: () {
+            Navigator.pop(context);
+          },
         ),
       );
     }

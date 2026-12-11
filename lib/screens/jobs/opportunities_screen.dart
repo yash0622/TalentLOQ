@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
 import '../../services/drive_service.dart';
 import '../../theme/app_colors.dart';
@@ -91,16 +92,14 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
   }
 
   Future<void> _openDetail(Map<String, dynamic> item) async {
-    await Navigator.push(
+    await AppRoute.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => CompanyDetailScreen(
-          listingId: (item['listing_id'] ?? item['drive_id'] ?? '').toString(),
-          initialData: item,
-          studentCgpa: widget.studentCgpa,
-          hasResume: widget.hasResume,
-          onNavigateToProfile: widget.onNavigateToProfile,
-        ),
+      CompanyDetailScreen(
+        listingId: (item['listing_id'] ?? item['drive_id'] ?? '').toString(),
+        initialData: item,
+        studentCgpa: widget.studentCgpa,
+        hasResume: widget.hasResume,
+        onNavigateToProfile: widget.onNavigateToProfile,
       ),
     );
     if (mounted) {
@@ -208,16 +207,19 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
                           children: [
                             Row(
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primaryLightBg,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: const Icon(
-                                    Icons.business_rounded,
-                                    color: AppColors.lightPrimary,
-                                    size: 22,
+                                Hero(
+                                  tag: 'drive-logo-${(item['listing_id'] ?? item['drive_id'] ?? companyName).toString()}',
+                                  child: Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryLightBg,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Icon(
+                                      Icons.business_rounded,
+                                      color: AppColors.lightPrimary,
+                                      size: 22,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
