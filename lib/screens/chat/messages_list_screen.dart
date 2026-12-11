@@ -4,6 +4,7 @@ import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_avatar.dart';
+import '../../widgets/skeleton_widgets.dart';
 import '../../services/drive_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/chat_service.dart';
@@ -279,7 +280,12 @@ class _MessagesListScreenState extends State<MessagesListScreen> {
                   const SizedBox(height: 8),
                   Expanded(
                     child: isLoading
-                        ? const Center(child: CircularProgressIndicator())
+                        ? ListView.separated(
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: 4,
+                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                            itemBuilder: (_, _) => const ApplicantRowSkeleton(),
+                          )
                         : realDrives.isNotEmpty
                             ? ListView.separated(
                                 padding: const EdgeInsets.only(bottom: 120),

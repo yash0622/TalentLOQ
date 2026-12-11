@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../services/notification_inbox_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/skeleton_widgets.dart';
 
 class NotificationSettingsScreen extends StatefulWidget {
   const NotificationSettingsScreen({super.key});
@@ -54,10 +56,26 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       appBar: AppBar(
         title: const Text('Notification Preferences', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      body: AppAnimatedSwitcher(
+        duration: AppMotion.normal,
+        child: _isLoading
+            ? ListView(
+                key: const ValueKey('loading'),
+                padding: const EdgeInsets.all(16),
+                physics: const NeverScrollableScrollPhysics(),
+                children: const [
+                  SkeletonBox(width: 240, height: 14),
+                  SizedBox(height: 16),
+                  ApplicantRowSkeleton(),
+                  SizedBox(height: 12),
+                  ApplicantRowSkeleton(),
+                  SizedBox(height: 12),
+                  ApplicantRowSkeleton(),
+                ],
+              )
+            : ListView(
+                key: const ValueKey('content'),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -123,6 +141,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                 ),
               ],
             ),
+      ),
     );
   }
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../core/motion/app_motion.dart';
 import '../../services/notification_inbox_service.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/skeleton_widgets.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
   const NotificationInboxScreen({super.key});
@@ -168,56 +170,69 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
             ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _items.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.notifications_off_outlined, size: 64, color: theme.disabledColor),
-                      const SizedBox(height: 16),
-                      Text(
-                        'No notifications yet',
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+      body: AppAnimatedSwitcher(
+        duration: AppMotion.normal,
+        child: _isLoading
+            ? ListView.separated(
+                key: const ValueKey('loading'),
+                padding: const EdgeInsets.all(16),
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: 6,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (_, _) => const ApplicantRowSkeleton(),
+              )
+            : _items.isEmpty
+                ? AppFadeSlideIn(
+                    key: const ValueKey('empty'),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.notifications_off_outlined, size: 64, color: theme.disabledColor),
+                          const SizedBox(height: 16),
+                          Text(
+                            'No notifications yet',
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Updates about placement drives and rounds will appear here.',
+                            style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Updates about placement drives and rounds will appear here.',
-                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _fetchInitial,
-                  child: ListView.separated(
-                    controller: _scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: _items.length + (_isLoadingMore ? 1 : 0),
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      if (index == _items.length) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
+                    ),
+                  )
+                : RefreshIndicator(
+                    key: const ValueKey('list'),
+                    onRefresh: _fetchInitial,
+                    child: ListView.separated(
+                      controller: _scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: _items.length + (_isLoadingMore ? 1 : 0),
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        if (index == _items.length) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
 
-                      final item = _items[index];
-                      final icon = _getTypeIcon(item.type);
-                      final color = _getTypeColor(item.type);
+                        final item = _items[index];
+                        final icon = _getTypeIcon(item.type);
+                        final color = _getTypeColor(item.type);
 
-                      return ListTile(
-                        onTap: () => _onItemTapped(item),
-                        tileColor: item.read ? null : theme.colorScheme.primary.withValues(alpha: 0.04),
-                        leading: CircleAvatar(
-                          backgroundColor: color.withValues(alpha: 0.12),
-                          foregroundColor: color,
-                          radius: 20,
-                          child: Icon(icon, size: 20),
+                        return ListTile(
+                          onTap: () => _onItemTapped(item),
+                          tileColor: item.read ? null : theme.colorScheme.primary.withValues(alpha: 0.04),
+                          leading: CircleAvatar(
+                            backgroundColor: color.withValues(alpha: 0.12),
+                            foregroundColor: color,
+                            radius: 20,
+                            child: Icon(icon, size: 20),
                         ),
                         title: Row(
                           children: [
@@ -260,6 +275,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
                     },
                   ),
                 ),
+      ),
     );
   }
 }

@@ -294,10 +294,13 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(companyName)),
-      body: (_isLoading && _detail == null && widget.initialData == null)
-          ? const DriveDetailSkeleton()
-          : Column(
-              children: [
+      body: AppAnimatedSwitcher(
+        duration: AppMotion.normal,
+        child: (_isLoading && _detail == null && widget.initialData == null)
+            ? const DriveDetailSkeleton(key: ValueKey('loading'))
+            : Column(
+                key: const ValueKey('content'),
+                children: [
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
@@ -763,6 +766,7 @@ class _CompanyDetailScreenState extends State<CompanyDetailScreen> {
                 ),
               ],
             ),
+      ),
     );
   }
 

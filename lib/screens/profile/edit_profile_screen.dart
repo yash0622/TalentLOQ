@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/skeleton_widgets.dart';
 import '../../services/token_storage_service.dart';
 import '../../network/api_client.dart';
 import 'document_verification_screen.dart';
@@ -155,42 +156,41 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    if (_isLoading) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Edit Profile')),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
-
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
       appBar: AppBar(
         title: const Text('Edit Profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         elevation: 0,
         backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        actions: [
-          TextButton.icon(
-            onPressed: _isSaving
-                ? null
-                : () {
-                    HapticFeedback.lightImpact();
-                    _saveProfile();
-                  },
-            icon: AppLoadingSwitcher(
-              isLoading: _isSaving,
-              spinnerSize: 14,
-              spinnerColor: AppColors.lightPrimary,
-              child: const Icon(Icons.check_rounded, size: 20),
-            ),
-            label: const Text('Save', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          const SizedBox(width: 8),
-        ],
+        actions: _isLoading
+            ? null
+            : [
+                TextButton.icon(
+                  onPressed: _isSaving
+                      ? null
+                      : () {
+                          HapticFeedback.lightImpact();
+                          _saveProfile();
+                        },
+                  icon: AppLoadingSwitcher(
+                    isLoading: _isSaving,
+                    spinnerSize: 14,
+                    spinnerColor: AppColors.lightPrimary,
+                    child: const Icon(Icons.check_rounded, size: 20),
+                  ),
+                  label: const Text('Save', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 8),
+              ],
       ),
       body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
+        child: AppAnimatedSwitcher(
+          duration: AppMotion.normal,
+          child: _isLoading
+              ? const ProfileSkeleton(key: ValueKey('loading'))
+              : Form(
+                  key: _formKey,
+                  child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
               // Avatar & University Badge
@@ -430,6 +430,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

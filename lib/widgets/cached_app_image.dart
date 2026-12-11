@@ -1,9 +1,10 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../core/motion/app_motion.dart';
 import '../theme/app_colors.dart';
 import 'skeleton_widgets.dart';
 
-/// Performance-optimized network image widget with fade-in placeholder and fallback.
+/// Performance-optimized cached network image with bounded decode size and fade-in.
 class CachedAppImage extends StatelessWidget {
   final String imageUrl;
   final double? width;
@@ -33,27 +34,30 @@ class CachedAppImage extends StatelessWidget {
       return _buildFallback(isDark);
     }
 
-    final imageWidget = Image.network(
-      imageUrl,
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final memW = (width != null && width!.isFinite && width! > 0)
+        ? (width! * dpr).round()
+        : null;
+    final memH = (height != null && height!.isFinite && height! > 0)
+        ? (height! * dpr).round()
+        : null;
+
+    final imageWidget = CachedNetworkImage(
+      imageUrl: imageUrl,
       width: width,
       height: height,
       fit: fit,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) {
-          return AnimatedOpacity(
-            opacity: 1.0,
-            duration: AppMotion.duration(context, AppMotion.normal),
-            curve: AppMotion.enter,
-            child: child,
-          );
-        }
-        return SkeletonBox(
-          width: width,
-          height: height ?? 40,
-          borderRadius: borderRadius,
-        );
-      },
-      errorBuilder: (context, error, stackTrace) => _buildFallback(isDark),
+      memCacheWidth: memW,
+      memCacheHeight: memH,
+      fadeInDuration: AppMotion.duration(context, AppMotion.normal),
+      fadeOutDuration: AppMotion.duration(context, AppMotion.fast),
+      fadeInCurve: AppMotion.enter,
+      placeholder: (context, url) => SkeletonBox(
+        width: width,
+        height: height ?? 40,
+        borderRadius: borderRadius,
+      ),
+      errorWidget: (context, url, error) => _buildFallback(isDark),
     );
 
     if (borderRadius > 0) {

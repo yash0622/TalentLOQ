@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../controllers/paging_controller.dart';
+import '../core/motion/app_motion.dart';
 import '../theme/app_colors.dart';
+import 'skeleton_widgets.dart';
 
 typedef ItemWidgetBuilder<T> = Widget Function(BuildContext context, T item, int index);
 typedef ItemKeyExtractor<T> = Key Function(T item);
 
-class PaginatedListView<T> extends StatelessWidget {
+class PaginatedListView<T> extends StatefulWidget {
   final PagingController<T> controller;
   final ItemWidgetBuilder<T> itemBuilder;
   final ItemKeyExtractor<T> itemKey;
@@ -26,115 +28,149 @@ class PaginatedListView<T> extends StatelessWidget {
   });
 
   @override
+  State<PaginatedListView<T>> createState() => _PaginatedListViewState<T>();
+}
+
+class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
+  bool _shouldStaggerInitial = true;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
     return ListenableBuilder(
-      listenable: controller,
+      listenable: widget.controller,
       builder: (context, _) {
-        if (controller.isLoading) {
-          final sBuilder = skeletonBuilder;
-          if (sBuilder != null) {
-            return ListView.separated(
-              padding: padding,
+        final Widget content;
+        if (widget.controller.isLoading) {
+          final sBuilder = widget.skeletonBuilder;
+          content = KeyedSubtree(
+            key: const ValueKey('loading'),
+            child: ListView.separated(
+              padding: widget.padding,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: 4,
-              separatorBuilder: (_, _) => separator ?? const SizedBox(height: 12),
-              itemBuilder: (ctx, index) => sBuilder(ctx, index),
-            );
-          }
-          return const Center(
-            child: CircularProgressIndicator(),
+              separatorBuilder: (_, _) => widget.separator ?? const SizedBox(height: 12),
+              itemBuilder: (ctx, index) => sBuilder != null
+                  ? sBuilder(ctx, index)
+                  : const ApplicantRowSkeleton(),
+            ),
           );
-        }
-
-        if (controller.items.isEmpty && controller.error != null) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.error),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Failed to load items',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        } else if (widget.controller.items.isEmpty && widget.controller.error != null) {
+          content = KeyedSubtree(
+            key: const ValueKey('error'),
+            child: AppFadeSlideIn(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.error),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Failed to load items',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.controller.error ?? 'An unexpected error occurred.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        onPressed: widget.controller.retry,
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('Retry'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    controller.error ?? 'An unexpected error occurred.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton.icon(
-                    onPressed: controller.retry,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Retry'),
-                  ),
-                ],
+                ),
               ),
+            ),
+          );
+        } else if (widget.controller.items.isEmpty) {
+          content = KeyedSubtree(
+            key: const ValueKey('empty'),
+            child: AppFadeSlideIn(
+              child: widget.emptyWidget ??
+                  const Center(
+                    child: Text('No items found.'),
+                  ),
+            ),
+          );
+        } else {
+          final staggerThisBuild = _shouldStaggerInitial;
+          if (_shouldStaggerInitial) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _shouldStaggerInitial) {
+                _shouldStaggerInitial = false;
+              }
+            });
+          }
+
+          final itemsCount = widget.controller.items.length;
+          final hasFooter = widget.controller.isFetchingNextPage ||
+              widget.controller.error != null ||
+              (!widget.controller.hasMore && itemsCount > 0);
+
+          final totalListItems = itemsCount + (hasFooter ? 1 : 0);
+
+          content = KeyedSubtree(
+            key: const ValueKey('list'),
+            child: ListView.builder(
+              controller: widget.controller.scrollController,
+              padding: widget.padding,
+              itemCount: totalListItems,
+              itemBuilder: (context, index) {
+                if (index < itemsCount) {
+                  final item = widget.controller.items[index];
+                  final childWidget = widget.itemBuilder(context, item, index);
+                  final keyedWidget = KeyedSubtree(
+                    key: widget.itemKey(item),
+                    child: AppStaggeredItem(
+                      index: index,
+                      animate: staggerThisBuild,
+                      child: childWidget,
+                    ),
+                  );
+
+                  if (widget.separator != null && index < itemsCount - 1) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        keyedWidget,
+                        widget.separator!,
+                      ],
+                    );
+                  }
+                  return keyedWidget;
+                }
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: _buildFooterState(context, isDark),
+                  ),
+                );
+              },
             ),
           );
         }
 
-        if (controller.items.isEmpty) {
-          return emptyWidget ??
-              const Center(
-                child: Text('No items found.'),
-              );
-        }
-
-        final itemsCount = controller.items.length;
-        final hasFooter = controller.isFetchingNextPage ||
-            controller.error != null ||
-            (!controller.hasMore && itemsCount > 0);
-
-        final totalListItems = itemsCount + (hasFooter ? 1 : 0);
-
-        return ListView.builder(
-          controller: controller.scrollController,
-          padding: padding,
-          itemCount: totalListItems,
-          itemBuilder: (context, index) {
-            // Render list item
-            if (index < itemsCount) {
-              final item = controller.items[index];
-              final childWidget = itemBuilder(context, item, index);
-              final keyedWidget = KeyedSubtree(
-                key: itemKey(item),
-                child: childWidget,
-              );
-
-              if (separator != null && index < itemsCount - 1) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    keyedWidget,
-                    separator!,
-                  ],
-                );
-              }
-              return keyedWidget;
-            }
-
-            // Render Footer Widget (Loading, Error/Retry, or No More Items)
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: _buildFooterState(context, isDark),
-              ),
-            );
-          },
+        return AppAnimatedSwitcher(
+          duration: AppMotion.normal,
+          child: content,
         );
       },
     );
   }
 
   Widget _buildFooterState(BuildContext context, bool isDark) {
+    final controller = widget.controller;
     if (controller.isFetchingNextPage) {
       return Row(
         mainAxisSize: MainAxisSize.min,

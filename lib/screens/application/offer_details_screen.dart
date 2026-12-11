@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/motion/app_motion.dart';
 import '../../services/drive_service.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/skeleton_widgets.dart';
 import '../recruiter/offer_setup_modal.dart';
 
 class OfferDetailsScreen extends StatefulWidget {
@@ -388,10 +390,13 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
             ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      body: AppAnimatedSwitcher(
+        duration: AppMotion.normal,
+        child: _isLoading
+            ? const DriveDetailSkeleton(key: ValueKey('loading'))
+            : SingleChildScrollView(
+                key: const ValueKey('content'),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1012,6 +1017,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                 ],
               ),
             ),
+      ),
     );
   }
 
