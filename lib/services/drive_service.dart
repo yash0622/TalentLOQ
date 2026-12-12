@@ -432,23 +432,7 @@ class DriveService {
     }
   }
 
-  // 15. Fetch Smart AI Match Analysis & Interview Coach
-  Future<Map<String, dynamic>?> getDriveAIMatch(
-    String driveId, {
-    bool bypassCache = false,
-  }) async {
-    try {
-      final response = await _apiClient.dio.get(
-        '/drives/$driveId/ai-match${bypassCache ? "?bypass_cache=true" : ""}',
-      );
-      if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  // 16. Setup / Issue Placement Offer (Recruiter)
+  // 15. Setup / Issue Placement Offer (Recruiter)
   Future<bool> setupOffer({
     required String driveId,
     required String studentId,

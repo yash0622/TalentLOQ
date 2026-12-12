@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/motion/app_motion.dart';
 import '../../services/auth_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/auth_theme.dart';
+import '../../widgets/app_ui.dart';
 
 class OtpVerificationScreen extends StatefulWidget {
   final String tempToken;
@@ -21,7 +23,8 @@ class OtpVerificationScreen extends StatefulWidget {
 }
 
 class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
-  final List<TextEditingController> _controllers = List.generate(6, (_) => TextEditingController());
+  final List<TextEditingController> _controllers =
+      List.generate(6, (_) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
   final AuthService _authService = AuthService();
 
@@ -55,10 +58,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   void dispose() {
     _timer?.cancel();
     _secondsNotifier.dispose();
-    for (var controller in _controllers) {
+    for (final controller in _controllers) {
       controller.dispose();
     }
-    for (var node in _focusNodes) {
+    for (final node in _focusNodes) {
       node.dispose();
     }
     super.dispose();
@@ -71,7 +74,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     if (otp.length != 6) {
       setState(() {
         _errorShakeCount++;
-        _errorMessage = 'Please enter all 6 digits';
+        _errorMessage = 'Enter all 6 digits.';
       });
       return;
     }
@@ -89,13 +92,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
       if (result.status == AuthStatus.success) {
         widget.onVerificationSuccess();
-      } else {
-        if (mounted) {
-          setState(() {
-            _errorShakeCount++;
-            _errorMessage = result.message ?? 'Verification failed';
-          });
-        }
+      } else if (mounted) {
+        setState(() {
+          _errorShakeCount++;
+          _errorMessage = result.message ?? 'Verification failed. Try again.';
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -111,54 +112,67 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     }
   }
 
+  void _handleDigitInput(int index, String val) {
+    final digits = val.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 1) {
+      // Allow pasting full 6-digit code
+      for (int i = 0; i < 6; i++) {
+        _controllers[i].text = i < digits.length ? digits[i] : '';
+      }
+      if (_otpCode.length == 6) {
+        FocusScope.of(context).unfocus();
+        _submitOtp();
+      }
+      return;
+    }
+    if (digits.isNotEmpty && index < 5) {
+      _focusNodes[index + 1].requestFocus();
+    } else if (val.isEmpty && index > 0) {
+      _focusNodes[index - 1].requestFocus();
+    }
+    if (_otpCode.length == 6) {
+      _submitOtp();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final authTheme = AuthTheme.of(context);
+    final otpRadius = BorderRadius.circular(AppSpacing.md);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: widget.onBackToLogin,
-        ),
-        title: const Text('2-Step Recruiter Verification'),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+    return AppScreenScaffold(
+      title: 'Two-step verification',
+      onBack: widget.onBackToLogin,
+      scrollable: true,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               Container(
-                padding: const EdgeInsets.all(16),
-                decoration: const BoxDecoration(
-                  color: AppColors.primaryLightBg,
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: authTheme.pillTrackFill,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.mark_email_read_rounded,
-                  color: AppColors.lightPrimary,
-                  size: 40,
+                  color: theme.colorScheme.onSurface,
+                  size: 36,
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: AppSpacing.lg),
+              Text('Enter verification code', style: theme.textTheme.headlineMedium),
+              const SizedBox(height: AppSpacing.sm),
               Text(
-                'Enter Security Code',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'A 6-digit OTP code has been dispatched to your recruiter email address.',
+                'We sent a 6-digit code to your email.',
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                ),
+                style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               ValueListenableBuilder<int>(
                 valueListenable: _secondsNotifier,
                 builder: (context, remaining, _) {
@@ -167,95 +181,134 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                   final timeStr =
                       '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
                   return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.xs,
+                    ),
                     decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkSurfaceContainer : AppColors.lightSurfaceContainer,
-                      borderRadius: BorderRadius.circular(20),
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(Icons.timer_outlined, size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Code expires in $timeStr',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        const SizedBox(width: AppSpacing.xs),
+                        Flexible(
+                          child: Text(
+                            remaining > 0
+                                ? 'Expires in $timeStr'
+                                : 'Code expired. Go back to request a new one.',
+                            style: theme.textTheme.labelMedium,
+                          ),
                         ),
                       ],
                     ),
                   );
                 },
               ),
-              const SizedBox(height: 28),
-
-              // 6-Digit OTP Entry Boxes (shakes gently on wrong code)
+              const SizedBox(height: AppSpacing.xl),
               AppShakeOnError(
                 shakeTrigger: _errorShakeCount,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: List.generate(6, (index) {
-                    return SizedBox(
-                      width: 44,
-                      height: 52,
-                      child: TextField(
-                        controller: _controllers[index],
-                        focusNode: _focusNodes[index],
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        maxLength: 1,
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                        decoration: InputDecoration(
-                          counterText: '',
-                          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          right: index == 5 ? 0 : AppSpacing.sm,
+                        ),
+                        child: Semantics(
+                          label: 'Digit ${index + 1} of 6',
+                          child: TextField(
+                            controller: _controllers[index],
+                            focusNode: _focusNodes[index],
+                            cursorColor: authTheme.inputFocusedBorder,
+                            keyboardType: TextInputType.number,
+                            autofillHints: index == 0
+                                ? const [AutofillHints.oneTimeCode]
+                                : null,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.headlineSmall,
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor: authTheme.inputFill,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.md,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: otpRadius,
+                                borderSide: BorderSide(color: authTheme.cardBorder),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: otpRadius,
+                                borderSide: BorderSide(color: authTheme.cardBorder),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: otpRadius,
+                                borderSide: BorderSide(
+                                  color: authTheme.inputFocusedBorder,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                            onChanged: (val) => _handleDigitInput(index, val),
                           ),
                         ),
-                        onChanged: (val) {
-                          if (val.isNotEmpty && index < 5) {
-                            _focusNodes[index + 1].requestFocus();
-                          } else if (val.isEmpty && index > 0) {
-                            _focusNodes[index - 1].requestFocus();
-                          }
-                          if (_otpCode.length == 6) {
-                            _submitOtp();
-                          }
-                        },
                       ),
                     );
                   }),
                 ),
               ),
-              const SizedBox(height: 20),
-
+              const SizedBox(height: AppSpacing.lg),
               AppAnimatedBanner(
                 visible: _errorMessage != null,
                 child: _errorMessage == null
                     ? const SizedBox.shrink()
                     : Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
                         child: Text(
                           _errorMessage!,
-                          style: const TextStyle(color: AppColors.error, fontWeight: FontWeight.w600),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                            fontWeight: FontWeight.w600,
+                          ),
                           textAlign: TextAlign.center,
                         ),
                       ),
               ),
-
-              const SizedBox(height: 20),
-
               ValueListenableBuilder<int>(
                 valueListenable: _secondsNotifier,
                 builder: (context, remaining, _) => AppAnimatedButton(
+                  minHeight: 52,
+                  borderRadius: AppSpacing.md,
+                  backgroundColor: remaining == 0
+                      ? authTheme.pillTrackFill
+                      : authTheme.primaryActionFill,
+                  foregroundColor: remaining == 0
+                      ? authTheme.helperText
+                      : authTheme.primaryActionText,
                   isLoading: _isLoading,
                   onPressed: remaining == 0 ? null : _submitOtp,
-                  child: const Text(
-                    'Verify & Log In',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  child: Text(remaining == 0 ? 'Code expired' : 'Verify & log in'),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              TextButton(
+                onPressed: _isLoading ? null : widget.onBackToLogin,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(
+                    AppSpacing.minTapTarget,
+                    AppSpacing.minTapTarget,
+                  ),
+                  foregroundColor: theme.colorScheme.onSurface,
+                ),
+                child: Text(
+                  'Back to login',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.onSurface,
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
             ],
           ),
         ),

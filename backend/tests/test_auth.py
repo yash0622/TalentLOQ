@@ -57,3 +57,43 @@ def test_student_register_request_reserved_email_check():
         skills=["Python"]
     )
     assert req.email.lower() in RESERVED_EMAILS
+
+
+@pytest.mark.asyncio
+async def test_login_allows_existing_db_recruiter_on_consumer_domain(monkeypatch):
+    """Existing recruiter accounts in MongoDB retain login access even if not in RECRUITER_EMAILS."""
+    from unittest.mock import AsyncMock
+    import httpx
+    from httpx import AsyncClient
+    from app.main import app
+    from app.routers import auth as auth_router
+    from app.security import hash_password
+
+    mock_recruiter = {
+        "user_id": "recruiter_custom_gmail",
+        "email": "approved.recruiter@gmail.com",
+        "password_hash": hash_password("StrongRecruiterPass2026!"),
+        "role": "recruiter",
+        "trusted_devices": [],
+        "failed_login_attempts": 0,
+        "lockout_until": None,
+        "is_verified": True,
+        "must_change_password": False,
+    }
+    monkeypatch.setattr(auth_router.users_collection, "find_one", AsyncMock(return_value=mock_recruiter))
+    monkeypatch.setattr(auth_router.users_collection, "update_one", AsyncMock())
+    monkeypatch.setattr(auth_router.otps_collection, "delete_many", AsyncMock())
+    monkeypatch.setattr(auth_router.otps_collection, "insert_one", AsyncMock())
+    monkeypatch.setattr(auth_router.audit_logs_collection, "insert_one", AsyncMock())
+    monkeypatch.setattr(auth_router, "send_otp_email", lambda *args, **kwargs: None)
+
+    async with AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as ac:
+        res = await ac.post(
+            "/auth/login",
+            json={
+                "email": "approved.recruiter@gmail.com",
+                "password": "StrongRecruiterPass2026!",
+            },
+        )
+        assert res.status_code == 200
+        assert res.json().get("status") == "otp_required"

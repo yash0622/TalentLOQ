@@ -1272,3 +1272,142 @@ async def test_drive_fallback_has_no_hardcoded_companies():
         assert "Acme Cloud" in txt
         assert "Google" not in txt
         assert "Microsoft" not in txt
+
+
+def test_okf_natural_name_extraction_and_filler_stripping():
+    """Verify 'who is X', 'find X', uppercase names, and database filler phrases extract cleanly."""
+    okf_who = RecruiterHybridAgent.parse_query_okf("who is jaitra find me from database")
+    assert okf_who["target_names"] == ["jaitra"]
+    assert okf_who["intent"] == "candidate_deep_dive"
+
+    okf_upper = RecruiterHybridAgent.parse_query_okf("Who is JAITRA?")
+    assert okf_upper["target_names"] == ["jaitra"]
+    assert okf_upper["intent"] == "candidate_deep_dive"
+
+    okf_find = RecruiterHybridAgent.parse_query_okf("find chintan")
+    assert okf_find["target_names"] == ["chintan"]
+    assert okf_find["intent"] == "candidate_deep_dive"
+
+    okf_cmp = RecruiterHybridAgent.parse_query_okf("compare chintan and jaitra")
+    assert okf_cmp["target_names"] == ["chintan", "jaitra"]
+    assert okf_cmp["intent"] == "compare_candidates"
+
+    # Ensure general/criteria queries are never mistaken for student names
+    okf_gen = RecruiterHybridAgent.parse_query_okf("Find students with Flutter and Python")
+    assert okf_gen["target_names"] == []
+    assert okf_gen["intent"] == "search_candidates"
+
+
+def test_okf_assistant_identity_vs_help_intent():
+    """Verify 'who are you' maps to assistant_identity while 'what can you do' maps to help."""
+    okf_id = RecruiterHybridAgent.parse_query_okf("who are you?")
+    assert okf_id["intent"] == "assistant_identity"
+
+    okf_help = RecruiterHybridAgent.parse_query_okf("what can you do?")
+    assert okf_help["intent"] == "help"
+
+
+@pytest.mark.asyncio
+async def test_name_lookup_fuzzy_matching_and_honest_not_found():
+    """Verify fuzzy fallback recovers minor typos and empty DB returns honest not-found without LLM hallucination."""
+    fuzzy_doc = {
+        "_id": "oid-1",
+        "student_id": "std-chintan",
+        "full_name": "Chintan Sharma",
+        "cgpa": 7.13,
+        "skills": ["Flutter", "Python"],
+    }
+
+    def _make_cursor(docs):
+        c = MagicMock()
+        c.sort.return_value = c
+        c.limit.return_value = c
+        c.to_list = AsyncMock(return_value=docs)
+        return c
+
+    # 1. Misspelled typo ("chintn") hits empty regex, then recovers via fuzzy fallback
+    mock_students_col = MagicMock()
+    mock_students_col.find.side_effect = [
+        _make_cursor([]),           # primary regex miss
+        _make_cursor([fuzzy_doc]),  # identity scan for fuzzy match
+        _make_cursor([fuzzy_doc]),  # hydrate matched _id
+    ]
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=mock_students_col):
+        okf_typo = RecruiterHybridAgent.parse_query_okf("who is chintn")
+        res = await RecruiterHybridAgent.retrieve_rag_context(okf_typo)
+        assert len(res) == 1
+        assert res[0]["full_name"] == "Chintan Sharma"
+
+    # 2. Truly nonexistent name ("who is jaitra find me from database") returns deterministic not-found (LLM not called)
+    empty_col = MagicMock()
+    empty_col.find.side_effect = [_make_cursor([]), _make_cursor([])]
+    chat_col = MagicMock(
+        find=MagicMock(return_value=_make_cursor([])),
+        insert_one=AsyncMock(),
+    )
+    llm_spy = AsyncMock(return_value="Should never be called")
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=empty_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=chat_col), \
+         patch.object(RecruiterHybridAgent, "call_llm", llm_spy):
+        out = await RecruiterHybridAgent.process_recruiter_message(
+            "rec-1",
+            "who is jaitra find me from database",
+            "conv_rec-1_recruiter_ai_bot",
+        )
+        assert "couldn't find a student named 'jaitra'" in out["text"].lower()
+        llm_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_first_name_triggers_disambiguation():
+    """Verify two matching candidates with the same first name trigger disambiguation."""
+    matches = [
+        {"student_id": "s1", "full_name": "Rahul Sharma", "cgpa": 8.4, "skills": ["Python"]},
+        {"student_id": "s2", "full_name": "Rahul Verma", "cgpa": 8.1, "skills": ["Flutter"]},
+    ]
+    chat_col = MagicMock(
+        find=MagicMock(return_value=MagicMock(sort=MagicMock(return_value=MagicMock(limit=MagicMock(return_value=MagicMock(to_list=AsyncMock(return_value=[]))))))),
+        insert_one=AsyncMock(),
+    )
+    with patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=chat_col), \
+         patch.object(RecruiterHybridAgent, "retrieve_rag_context", AsyncMock(return_value=matches)):
+        out = await RecruiterHybridAgent.process_recruiter_message(
+            "rec-1",
+            "who is rahul",
+            "conv_rec-1_recruiter_ai_bot",
+        )
+        assert "Rahul Sharma" in out["text"]
+        assert "Rahul Verma" in out["text"]
+        assert "specify the full name" in out["text"].lower()
+
+
+@pytest.mark.asyncio
+async def test_identity_help_markdown_and_streaming_parity():
+    """Verify identity, Markdown help bullets, and identical output between streaming and non-streaming."""
+    sample_student = {"full_name": "Chintan Sharma", "skills": ["Flutter"]}
+    sample_cursor = MagicMock()
+    sample_cursor.limit.return_value = sample_cursor
+    sample_cursor.to_list = AsyncMock(return_value=[sample_student])
+    students_col = MagicMock(find=MagicMock(return_value=sample_cursor))
+
+    chat_col = MagicMock(
+        find=MagicMock(return_value=MagicMock(sort=MagicMock(return_value=MagicMock(limit=MagicMock(return_value=MagicMock(to_list=AsyncMock(return_value=[]))))))),
+        insert_one=AsyncMock(),
+    )
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=students_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=chat_col):
+        # 1. Identity intent + streaming parity
+        sync_id = await RecruiterHybridAgent.process_recruiter_message("rec-1", "who are you?", "conv-1")
+        stream_events = [e async for e in RecruiterHybridAgent.stream_recruiter_message("rec-1", "who are you?", "conv-1")]
+        done_id = next(e for e in stream_events if e.get("done"))
+        assert "recruiter assistant" in sync_id["text"].lower()
+        assert "•" not in sync_id["text"]
+        assert done_id["text"] == sync_id["text"]
+
+        # 2. Help intent uses CommonMark '-' bullets and real DB example instead of missing 'Jaitra'
+        sync_help = await RecruiterHybridAgent.process_recruiter_message("rec-1", "what can you do?", "conv-1")
+        assert "\n- " in sync_help["text"]
+        assert "•" not in sync_help["text"]
+        assert "Chintan Sharma" in sync_help["text"]
+        assert "Jaitra" not in sync_help["text"]

@@ -19,7 +19,6 @@ from typing import Any, Dict, List, Optional
 from unittest.mock import patch
 
 import rag_eval  # noqa: F401
-from app.services.ai_bot_assistant import AiBotAssistant
 from app.services.recruiter_ai_agent import RecruiterHybridAgent
 from rag_eval.eval_retrieval import load_dataset
 from rag_eval.fixtures import RAW_DRIVES, FakeCollection, build_student_corpus
@@ -160,7 +159,6 @@ async def run_generation_and_e2e_evaluation() -> Dict[str, Any]:
     drives_col = FakeCollection(RAW_DRIVES)
 
     recruiter_rows = [r for r in dataset if r.get("bot") == "recruiter"]
-    student_rows = [r for r in dataset if r.get("bot") == "student"]
 
     attribution = {"pass": 0, "retrieval_failure": 0, "generation_failure": 0, "both_failure": 0}
     oracle_passes = 0
@@ -237,46 +235,12 @@ async def run_generation_and_e2e_evaluation() -> Dict[str, Any]:
                 }
             )
 
-    # Evaluate Student Placement Bot deterministic responses
-    student_passes = 0
-    for srow in student_rows:
-        q = srow["question"]
-        if srow["question_type"] == "student_criteria":
-            parsed = AiBotAssistant.parse_instruction(q, {"skills": ["Python"], "career_preferences": {}})
-            ok = (
-                parsed["auto_apply_enabled"] == srow.get("expected_auto_apply")
-                and (srow.get("expected_min_ctc") is None or parsed["min_ctc_lpa"] == srow.get("expected_min_ctc"))
-                and (srow.get("expected_max_ctc") is None or parsed.get("max_ctc_lpa") == srow.get("expected_max_ctc"))
-            )
-            if ok:
-                student_passes += 1
-            else:
-                worst_cases.append({"id": srow["id"], "question": q, "parsed": parsed})
-        else:
-            from unittest.mock import AsyncMock
-
-            with patch("app.services.ai_bot_assistant.students_collection") as m_stu, \
-                 patch("app.services.ai_bot_assistant.chat_messages_collection") as m_chat, \
-                 patch("app.database.drives_collection", drives_col):
-                m_stu.find_one = AsyncMock(return_value={"_id": "s1", "user_id": "u1", "skills": ["Python"], "full_name": "Eval Student"})
-                m_chat.insert_one = AsyncMock(return_value=None)
-                reply = await AiBotAssistant.process_student_message("u1", q, "conv_u1_ai_bot")
-                exp_in = srow.get("expected_contains")
-                exp_out = srow.get("expected_not_contains")
-                ok = (not exp_in or exp_in in reply) and (not exp_out or exp_out not in reply)
-                if ok:
-                    student_passes += 1
-                else:
-                    worst_cases.append({"id": srow["id"], "question": q, "answer": reply})
-
     n_rec = max(1, len(recruiter_rows))
-    n_stu = max(1, len(student_rows))
     return {
         "recruiter_total": len(recruiter_rows),
         "oracle_pass_rate": round(oracle_passes / n_rec, 4),
         "real_pass_rate": round(real_passes / n_rec, 4),
         "retrieval_loss_delta": round((oracle_passes - real_passes) / n_rec, 4),
-        "student_bot_pass_rate": round(student_passes / n_stu, 4),
         "error_attribution": attribution,
         "worst_cases": worst_cases[:10],
     }

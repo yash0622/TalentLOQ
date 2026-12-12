@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/motion/app_motion.dart';
+import '../theme/app_colors.dart';
 
 /// Descriptor for a single bottom navigation tab slot.
 class DockTabItem {
@@ -258,20 +259,20 @@ class _SlidingBottomDockState extends State<SlidingBottomDock>
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                   decoration: BoxDecoration(
                     color: widget.isDark
-                        ? const Color(0xFA181726)
-                        : Colors.white.withValues(alpha: 0.96),
+                        ? AppColors.darkSurface.withValues(alpha: 0.96)
+                        : AppColors.lightSurface.withValues(alpha: 0.96),
                     borderRadius: BorderRadius.circular(32),
                     border: Border.all(
                       color: widget.isDark
-                          ? Colors.white.withValues(alpha: 0.12)
-                          : const Color(0xFFE2E8F0),
-                      width: 1.2,
+                          ? AppColors.darkOutlineVariant
+                          : AppColors.lightOutlineVariant,
+                      width: 1.0,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: widget.isDark ? 0.45 : 0.12),
-                        blurRadius: 24,
-                        offset: const Offset(0, 8),
+                        color: Colors.black.withValues(alpha: widget.isDark ? 0.36 : 0.08),
+                        blurRadius: 20,
+                        offset: const Offset(0, 6),
                         spreadRadius: 0,
                       ),
                     ],

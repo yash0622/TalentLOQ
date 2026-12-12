@@ -1,47 +1,18 @@
 """
 Skill Matching & Extraction Service for TalentLOQ.
-Uses spaCy's PhraseMatcher against a curated, bounded skills taxonomy.
-Zero external ML training, deterministic, offline, and sub-millisecond execution.
+Uses Aho-Corasick trie matching (with compiled regex stdlib fallback) against a bounded skills taxonomy.
+Deterministic, offline, and sub-millisecond execution.
 """
 from typing import List, Set, Dict, Optional, Any
 import asyncio
 import logging
-import os
-import sys
+import re
 try:
     import ahocorasick  # type: ignore
 except ImportError:
     ahocorasick = None
 
 logger = logging.getLogger("talentloq.skill_matcher")
-
-_GLINER_MODEL = None
-_SPACY_NLP = None
-
-def _get_spacy_nlp():
-    """Lazily load spaCy only when Aho-Corasick is unavailable."""
-    global _SPACY_NLP
-    if _SPACY_NLP is None:
-        import spacy
-        _SPACY_NLP = spacy.load("en_core_web_sm")
-    return _SPACY_NLP
-
-def get_gliner_model():
-    """Lazily load lightweight GLiNER zero-shot entity extraction model."""
-    global _GLINER_MODEL
-    if _GLINER_MODEL is None:
-        if os.environ.get("FAST_TEST_MODE") == "1" or "pytest" in sys.modules:
-            _GLINER_MODEL = False
-            return None
-        try:
-            from gliner import GLiNER
-            # Loads lightweight 80M zero-shot NER model (~160MB)
-            _GLINER_MODEL = GLiNER.from_pretrained("urchade/gliner_small-v2.1")
-            logger.info("GLiNER zero-shot entity model loaded successfully.")
-        except Exception as e:
-            logger.debug(f"GLiNER not loaded (using fast dictionary path): {e}")
-            _GLINER_MODEL = False
-    return _GLINER_MODEL if _GLINER_MODEL is not False else None
 
 # Curated, normalized taxonomy mapping aliases and common variations to canonical skill names.
 SKILLS_TAXONOMY: Dict[str, str] = {
@@ -317,23 +288,22 @@ CANONICAL_SKILL_EQUIVALENCE: Dict[str, List[str]] = {
 }
 
 class SkillMatcherEngine:
-    """Aho-Corasick Trie & PhraseMatcher engine for high-speed bounded skill extraction."""
+    """Aho-Corasick Trie (with stdlib regex fallback) for high-speed bounded skill extraction."""
     def __init__(self, taxonomy: Dict[str, str] = SKILLS_TAXONOMY):
         self.taxonomy = taxonomy
         self.automaton = None
+        self._fallback_regex = None
         if ahocorasick is not None:
             self.automaton = ahocorasick.Automaton()
             for alias, canonical in self.taxonomy.items():
                 self.automaton.add_word(alias.lower(), (len(alias), canonical))
             self.automaton.make_automaton()
-
-        self.matcher = None
-        if self.automaton is None:
-            from spacy.matcher import PhraseMatcher
-            nlp = _get_spacy_nlp()
-            self.matcher = PhraseMatcher(nlp.vocab, attr="LOWER")
-            patterns = [nlp.make_doc(alias) for alias in self.taxonomy.keys()]
-            self.matcher.add("SKILLS_TAXONOMY", patterns)
+        elif self.taxonomy:
+            escaped = sorted((re.escape(alias.lower()) for alias in self.taxonomy.keys()), key=len, reverse=True)
+            self._fallback_regex = re.compile(
+                r"(?<![a-z0-9])(?:" + "|".join(escaped) + r")(?![a-z0-9])",
+                re.IGNORECASE,
+            )
 
     is_soft_skill = staticmethod(is_soft_skill)
     is_technical_skill = staticmethod(is_technical_skill)
@@ -342,26 +312,22 @@ class SkillMatcherEngine:
     def extract_skills_from_text(
         self,
         text: Optional[str],
-        use_ner: bool = True,
+        use_ner: bool = False,
         technical_only: bool = True
     ) -> List[str]:
         """
         Extracts and normalizes skills from unstructured text (drive description or resume)
-        into their canonical representations.
-        1. Fast-path: Aho-Corasick automaton against SKILLS_TAXONOMY (sub-millisecond).
-        2. Neural zero-shot path: GLiNER entity extraction for unseen frameworks, tools, libraries.
-           Scans the WHOLE resume using sliding window chunks.
-        3. Strict technical filtering: When technical_only=True (default), excludes soft skills
-           and spoken languages.
+        into their canonical representations using O(N) Aho-Corasick trie matching (or stdlib regex fallback).
+        When technical_only=True (default), excludes soft skills and spoken languages.
         """
         if not text or not text.strip():
             return []
 
         found_canonical: Set[str] = set()
+        lower_text = text.lower()
 
         # Fast path: Aho-Corasick Trie Automaton (O(N) single-pass)
         if self.automaton is not None:
-            lower_text = text.lower()
             n = len(lower_text)
             for end_idx, (word_len, canonical) in self.automaton.iter(lower_text):
                 start_idx = end_idx - word_len + 1
@@ -372,66 +338,14 @@ class SkillMatcherEngine:
                     if technical_only and (is_soft_skill(canonical) or is_spoken_language(canonical)):
                         continue
                     found_canonical.add(canonical)
-        else:
-            # Fallback path: spaCy PhraseMatcher
-            doc = _get_spacy_nlp().make_doc(text)
-            matches = self.matcher(doc)
-            for match_id, start, end in matches:
-                matched_text = doc[start:end].text.lower().strip()
-                if matched_text in self.taxonomy:
-                    canonical = self.taxonomy[matched_text]
-                    if technical_only and (is_soft_skill(canonical) or is_spoken_language(canonical)):
-                        continue
-                    found_canonical.add(canonical)
-
-        # Neural Zero-Shot Entity Extraction (GLiNER) to catch novel/unseen tech skills & frameworks
-        # Evaluates the WHOLE resume via sliding-window chunking
-        if use_ner:
-            model = get_gliner_model()
-            if model is not None:
-                try:
-                    labels = [
-                        "programming language",
-                        "software framework",
-                        "database",
-                        "cloud platform",
-                        "developer tool",
-                        "technical skill"
-                    ]
-                    # Chunk whole resume into overlapping segments (2000 chars with 200 chars overlap)
-                    chunk_size = 2000
-                    overlap = 200
-                    chunks = []
-                    start = 0
-                    t_len = len(text)
-                    while start < t_len:
-                        end = min(start + chunk_size, t_len)
-                        chunks.append(text[start:end])
-                        if end >= t_len or len(chunks) >= 15:
-                            break
-                        start += chunk_size - overlap
-
-                    for chunk in chunks:
-                        entities = model.predict_entities(chunk, labels, threshold=0.45)
-                        for ent in entities:
-                            raw_tok = ent.get("text", "").strip(" ,;()•-·\t\r")
-                            if len(raw_tok) < 2 or len(raw_tok) > 35 or raw_tok.isdigit():
-                                continue
-                            tok_lower = raw_tok.lower()
-                            if technical_only and (is_soft_skill(tok_lower) or is_spoken_language(tok_lower)):
-                                continue
-                            # Map to canonical casing if already known
-                            if tok_lower in self.taxonomy:
-                                canon = self.taxonomy[tok_lower]
-                                if not technical_only or (not is_soft_skill(canon) and not is_spoken_language(canon)):
-                                    found_canonical.add(canon)
-                            elif len(raw_tok.split()) <= 2:
-                                from app.document_detection.parsers import ResumeParser
-                                if ResumeParser._is_valid_skill_token(raw_tok):
-                                    if not technical_only or (not is_soft_skill(raw_tok) and not is_spoken_language(raw_tok)):
-                                        found_canonical.add(raw_tok.title())
-                except Exception as e:
-                    logger.debug(f"GLiNER zero-shot extraction notice: {e}")
+        elif self._fallback_regex is not None:
+            for match in self._fallback_regex.finditer(lower_text):
+                canonical = self.taxonomy.get(match.group(0).lower())
+                if not canonical:
+                    continue
+                if technical_only and (is_soft_skill(canonical) or is_spoken_language(canonical)):
+                    continue
+                found_canonical.add(canonical)
 
         if technical_only:
             return sorted([s for s in found_canonical if not is_soft_skill(s) and not is_spoken_language(s)])
@@ -440,10 +354,10 @@ class SkillMatcherEngine:
     async def extract_skills_from_text_async(
         self,
         text: Optional[str],
-        use_ner: bool = True,
+        use_ner: bool = False,
         technical_only: bool = True
     ) -> List[str]:
-        """Non-blocking async wrapper — offloads neural extraction to threadpool."""
+        """Non-blocking async wrapper for taxonomy skill extraction."""
         return await asyncio.to_thread(self.extract_skills_from_text, text, use_ner, technical_only)
 
     def get_equivalent_skills(self, skill: str) -> List[str]:

@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query, status, File, UploadFile, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status, File, UploadFile, Form, Request
 
 from app.database import (
     users_collection,
@@ -390,6 +390,7 @@ async def list_validation_applicants(
 async def validate_candidate_application(
     app_id: str,
     data: ApplicationValidateRequest,
+    background_tasks: BackgroundTasks,
     token_payload: dict = Depends(require_role("recruiter")),
 ):
     """
@@ -410,6 +411,25 @@ async def validate_candidate_application(
         {"$set": {"validation_status": data.validation_status}}
     )
 
+    if app.get("student_id"):
+        is_valid = data.validation_status == "valid"
+        await notify(
+            user_ids=[app["student_id"]],
+            type="round_outcome",
+            title="Application Validation Update",
+            body=(
+                "Your application has been validated for the upcoming interview stage."
+                if is_valid
+                else "Your application validation status was updated by the recruiter."
+            ),
+            data={
+                "type": "round_outcome",
+                "entity_id": app_id,
+                "app_id": app_id,
+            },
+            background_tasks=background_tasks,
+        )
+
     return {
         "message": f"Candidate application marked as '{data.validation_status.upper()}'.",
         "app_id": app_id,
@@ -424,6 +444,7 @@ async def validate_candidate_application(
 @router.post("/interviews/schedule", status_code=status.HTTP_201_CREATED)
 async def schedule_candidate_interview(
     data: InterviewScheduleRequest,
+    background_tasks: BackgroundTasks,
     token_payload: dict = Depends(require_role("recruiter")),
 ):
     """
@@ -466,6 +487,19 @@ async def schedule_candidate_interview(
         device="Recruiter Portal",
     )
     await audit_logs_collection.insert_one(audit_log.model_dump())
+
+    await notify(
+        user_ids=[data.student_id],
+        type="round_outcome",
+        title="Interview Scheduled!",
+        body=f"Your {data.interview_type} interview has been scheduled.",
+        data={
+            "type": "round_outcome",
+            "entity_id": data.app_id,
+            "app_id": data.app_id,
+        },
+        background_tasks=background_tasks,
+    )
 
     return {
         "message": "Interview scheduled successfully. Selection Notification sent to student.",
@@ -659,6 +693,7 @@ async def get_cohort_analytics(
 @router.post("/announcements", status_code=status.HTTP_201_CREATED)
 async def post_broadcast_announcement(
     data: AnnouncementCreateRequest,
+    background_tasks: BackgroundTasks,
     token_payload: dict = Depends(require_role("recruiter")),
 ):
     """
@@ -675,6 +710,28 @@ async def post_broadcast_announcement(
     doc_data["_id"] = str(res.inserted_id)
     if "created_at" in doc_data and hasattr(doc_data["created_at"], "isoformat"):
         doc_data["created_at"] = doc_data["created_at"].isoformat()
+
+    try:
+        st_docs = await students_collection.find({}, {"user_id": 1, "student_id": 1}).to_list(length=500)
+        target_ids = list(dict.fromkeys([
+            s.get("user_id") or s.get("student_id")
+            for s in st_docs
+            if isinstance(s, dict) and (s.get("user_id") or s.get("student_id"))
+        ]))
+        if target_ids:
+            await notify(
+                user_ids=target_ids,
+                type="drive_published",
+                title=data.title or "Placement Announcement",
+                body=body_text[:160],
+                data={
+                    "type": "drive_published",
+                    "entity_id": doc_data["_id"],
+                },
+                background_tasks=background_tasks,
+            )
+    except Exception as e:
+        logger.debug(f"Announcement push skipped: {e}")
 
     return {
         "message": "Broadcast announcement published successfully.",

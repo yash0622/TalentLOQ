@@ -32,6 +32,7 @@ def bind_test_motor():
     push_service.device_tokens_collection = test_db["device_tokens"]
     push_service.notifications_collection = test_db["notifications"]
     push_service.notification_preferences_collection = test_db["notification_preferences"]
+    push_service.students_collection = test_db["students"]
     
     notif_router.device_tokens_collection = test_db["device_tokens"]
     notif_router.notifications_collection = test_db["notifications"]
@@ -210,6 +211,58 @@ async def test_deduplication():
 
 
 @pytest.mark.asyncio
+async def test_notify_resolves_student_id_to_canonical_user_id_for_fcm(monkeypatch):
+    """When callers pass student_id != auth user_id, _dispatch_push_worker resolves user_id device tokens."""
+    dispatched = []
+
+    def mock_send(tokens, title, body, data):
+        dispatched.append((tokens, title, body, data))
+        return len(tokens), []
+
+    monkeypatch.setattr(push_service, "send_multicast_fcm", mock_send)
+
+    test_sid = "sid-mismatch-1"
+    test_uid = "uid-canonical-1"
+    test_tok = "tok-real-canonical-1"
+
+    await db.students_collection.delete_many({"student_id": test_sid})
+    await db.device_tokens_collection.delete_many({"token": test_tok})
+    await db.notifications_collection.delete_many({"user_id": test_uid})
+
+    await db.students_collection.insert_one({
+        "student_id": test_sid,
+        "user_id": test_uid,
+        "full_name": "Canonical Student",
+    })
+    await db.device_tokens_collection.insert_one({
+        "token": test_tok,
+        "user_id": test_uid,
+        "platform": "android",
+    })
+
+    try:
+        res = await notify(
+            user_ids=[test_sid],
+            type="round_outcome",
+            title="Interview Scheduled!",
+            body="Friday at 10 AM",
+            data={"entity_id": "intv-1"},
+        )
+        assert res["status"] == "success"
+        # Inbox saved under canonical user_id
+        inbox_doc = await db.notifications_collection.find_one({"user_id": test_uid, "title": "Interview Scheduled!"})
+        assert inbox_doc is not None
+
+        # Dispatch worker finds token registered under user_id even when called with student_id
+        await push_service._dispatch_push_worker([test_sid], "Interview Scheduled!", "Friday at 10 AM", {"type": "round_outcome"})
+        assert any(test_tok in batch for batch, _, _, _ in dispatched)
+    finally:
+        await db.students_collection.delete_many({"student_id": test_sid})
+        await db.device_tokens_collection.delete_many({"token": test_tok})
+        await db.notifications_collection.delete_many({"user_id": test_uid})
+
+
+@pytest.mark.asyncio
 async def test_preference_opt_out():
     user_opted_out = "user-opt-out-drives"
     user_opted_in = "user-opt-in-drives"
@@ -296,3 +349,55 @@ async def test_inbox_pagination_and_read_markers(auth_headers):
 
     # Clean up
     await db.notifications_collection.delete_many({"user_id": user_id})
+
+
+@pytest.mark.asyncio
+async def test_notify_resolves_student_id_to_canonical_user_id_for_fcm(monkeypatch):
+    """When callers pass student_id != auth user_id, _dispatch_push_worker resolves user_id device tokens."""
+    dispatched = []
+
+    def mock_send(tokens, title, body, data):
+        dispatched.append((tokens, title, body, data))
+        return len(tokens), []
+
+    monkeypatch.setattr(push_service, "send_multicast_fcm", mock_send)
+
+    test_sid = "sid-mismatch-1"
+    test_uid = "uid-canonical-1"
+    test_tok = "tok-real-canonical-1"
+
+    await db.students_collection.delete_many({"student_id": test_sid})
+    await db.device_tokens_collection.delete_many({"token": test_tok})
+    await db.notifications_collection.delete_many({"user_id": test_uid})
+
+    await db.students_collection.insert_one({
+        "student_id": test_sid,
+        "user_id": test_uid,
+        "full_name": "Canonical Student",
+    })
+    await db.device_tokens_collection.insert_one({
+        "token": test_tok,
+        "user_id": test_uid,
+        "platform": "android",
+    })
+
+    try:
+        res = await notify(
+            user_ids=[test_sid],
+            type="round_outcome",
+            title="Interview Scheduled!",
+            body="Friday at 10 AM",
+            data={"entity_id": "intv-1"},
+        )
+        assert res["status"] == "success"
+        # Inbox saved under canonical user_id
+        inbox_doc = await db.notifications_collection.find_one({"user_id": test_uid, "title": "Interview Scheduled!"})
+        assert inbox_doc is not None
+
+        # Dispatch worker finds token registered under user_id even when called with student_id
+        await push_service._dispatch_push_worker([test_sid], "Interview Scheduled!", "Friday at 10 AM", {"type": "round_outcome"})
+        assert any(test_tok in batch for batch, _, _, _ in dispatched)
+    finally:
+        await db.students_collection.delete_many({"student_id": test_sid})
+        await db.device_tokens_collection.delete_many({"token": test_tok})
+        await db.notifications_collection.delete_many({"user_id": test_uid})

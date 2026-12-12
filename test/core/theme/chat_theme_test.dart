@@ -23,7 +23,7 @@ void main() {
       expect(darkExt.userBubble, const Color(0xFF111111));
       expect(lightExt.accent, const Color(0xFF00A884));
       expect(lightExt.disabledAccent.a, closeTo(0.40, 0.01));
-      expect(lightExt.assistantTextStyle.fontFamily, 'Newsreader');
+      expect(lightExt.assistantTextStyle.fontFamily, isNull);
       expect(lightExt.assistantTextStyle.height, 1.6);
 
       final mid = lightExt.lerp(darkExt, 0.5);
@@ -48,6 +48,50 @@ void main() {
 
       expect(resolved.background, ChatTheme.dark.background);
       expect(resolved.userBubble, ChatTheme.dark.userBubble);
+    });
+
+    testWidgets('Selected FilterChip label resolves high-contrast onPrimary in both dark and light themes', (tester) async {
+      for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+        final theme = mode == ThemeMode.dark ? AppTheme.darkTheme : AppTheme.lightTheme;
+        late Color? selectedTextColor;
+        late Color? unselectedTextColor;
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(mode),
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  FilterChip(
+                    selected: true,
+                    onSelected: (_) {},
+                    label: Builder(
+                      builder: (ctx) {
+                        selectedTextColor = DefaultTextStyle.of(ctx).style.color;
+                        return const Text('All (0)');
+                      },
+                    ),
+                  ),
+                  FilterChip(
+                    selected: false,
+                    onSelected: (_) {},
+                    label: Builder(
+                      builder: (ctx) {
+                        unselectedTextColor = DefaultTextStyle.of(ctx).style.color;
+                        return const Text('Pending (0)');
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(selectedTextColor, equals(theme.colorScheme.onPrimary));
+        expect(selectedTextColor, isNot(equals(theme.colorScheme.primary)));
+        expect(unselectedTextColor, equals(theme.colorScheme.onSurface));
+      }
     });
   });
 }

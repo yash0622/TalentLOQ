@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status, Request
 from pymongo.errors import DuplicateKeyError
 
 from app.database import (
@@ -13,13 +13,13 @@ from app.database import (
     students_collection,
     users_collection,
     audit_logs_collection,
-    notifications_collection,
     agent_runs_collection,
 )
 from pydantic import BaseModel
 from app.dependencies import get_optional_current_user, require_role
 from app.eligibility import compute_eligibility
 from app.models import AuditLogModel, PaginatedResponse, DriveLeanResponse, RecommendedDriveItem
+from app.services.push_notification_service import notify
 from app.services.skill_matcher import skill_matcher_engine
 from app.services.resume_ats_doctor import ResumeAtsDoctor
 from app.routers.auth import limiter
@@ -809,6 +809,7 @@ class OfferActionRequest(BaseModel):
 @router.post("/{drive_id}/accept-offer", status_code=status.HTTP_200_OK)
 async def accept_placement_offer(
     drive_id: str,
+    background_tasks: BackgroundTasks,
     token_payload: dict = Depends(require_role("student")),
 ):
     """
@@ -840,17 +841,19 @@ async def accept_placement_offer(
     recruiter_id = app_doc.get("recruiter_id") or (drive.get("recruiter_id") if drive else None)
 
     if recruiter_id:
-        notif_doc = {
-            "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-            "recipient_id": recruiter_id,
-            "user_id": recruiter_id,
-            "title": "Placement Offer Accepted!",
-            "message": f"Candidate {student_id} has officially ACCEPTED the placement offer for {company_name}.",
-            "type": "offer_accepted",
-            "is_read": False,
-            "created_at": datetime.now(timezone.utc),
-        }
-        await notifications_collection.insert_one(notif_doc)
+        await notify(
+            user_ids=[recruiter_id],
+            type="offer",
+            title="Placement Offer Accepted!",
+            body=f"Candidate {student_id} has officially accepted the placement offer for {company_name}.",
+            data={
+                "type": "offer",
+                "entity_id": drive_id,
+                "drive_id": drive_id,
+                "student_id": student_id,
+            },
+            background_tasks=background_tasks,
+        )
 
     return {
         "message": f"Congratulations! You have successfully accepted the placement offer from {company_name}.",

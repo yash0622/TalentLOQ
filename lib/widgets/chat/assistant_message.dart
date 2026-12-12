@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/theme/chat_theme.dart';
-import '../../theme/app_colors.dart';
 import 'markdown_view.dart';
 import 'thinking_indicator.dart';
 
@@ -108,18 +107,18 @@ class _AssistantMessageState extends State<AssistantMessage> {
                 margin: const EdgeInsets.only(top: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.09),
+                  color: Theme.of(context).colorScheme.error.withValues(alpha: 0.09),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.error.withValues(alpha: 0.28),
+                    color: Theme.of(context).colorScheme.error.withValues(alpha: 0.28),
                   ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.error_outline_rounded,
                       size: 18,
-                      color: AppColors.error,
+                      color: Theme.of(context).colorScheme.error,
                     ),
                     const SizedBox(width: 10),
                     Expanded(

@@ -152,8 +152,10 @@ async def get_user_notifications(
         "type": 1,
         "title": 1,
         "body": 1,
+        "message": 1,
         "data": 1,
         "read": 1,
+        "is_read": 1,
         "created_at": 1,
     }
 
@@ -176,9 +178,9 @@ async def get_user_notifications(
                 "id": d.get("notification_id") or str(d.get("_id")),
                 "type": d.get("type", "GENERAL"),
                 "title": d.get("title", ""),
-                "body": d.get("body", ""),
+                "body": d.get("body") or d.get("message") or "",
                 "data": d.get("data") or {},
-                "read": bool(d.get("read", False)),
+                "read": bool(d.get("read") if "read" in d else d.get("is_read", False)),
                 "created_at": created_str,
             }
         )

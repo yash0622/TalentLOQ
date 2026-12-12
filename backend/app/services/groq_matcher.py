@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -5,21 +6,21 @@ import re
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 
-import httpx
 from pydantic import BaseModel, Field
 
-from app.config import settings
 from app.database import get_ai_match_cache_collection
+from app.services.llm_service import llm_service
 from app.services.skill_matcher import skill_matcher_engine
 
 logger = logging.getLogger("talentloq.groq_matcher")
 
-# Candidate Groq models in order of priority (Fastest & active on this Groq account)
-GROQ_MODELS = [
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
-    "qwen/qwen3.8-27b",
-]
+_PROVIDER_SOURCE_MAP = {
+    "groq": "groq_ai",
+    "openrouter": "openrouter_free",
+    "mistral": "mistral_ai",
+    "gemini": "gemini_ai",
+    "huggingface": "huggingface_ai",
+}
 
 # Pydantic Output Models
 class RubricBreakdown(BaseModel):
@@ -318,7 +319,7 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
             await cls._save_to_cache(cache_key, student_id, drive_id, tier1_res.model_dump())
             return tier1_res
 
-        # 3. Call Free LLM Providers (Groq -> OpenRouter Free -> Mistral)
+        # 3. Call centralized LLMService cascade (Groq -> Gemini -> Mistral -> OpenRouter -> HF)
         clean_desc = cls._prune_job_description(description)
         clean_projects = cls._sanitize_projects(projects)
         clean_internships = cls._sanitize_internships(internships)
@@ -338,117 +339,71 @@ Placement Role:
 - Required Skills: {req_skills[:12]}
 - Requirements: {clean_desc}
 """
-        api_targets = []
-        if settings.GROQ_API_KEY:
-            for m in GROQ_MODELS:
-                api_targets.append(("https://api.groq.com/openai/v1/chat/completions", settings.GROQ_API_KEY, m, "groq_ai"))
-        if settings.OPENROUTER_API_KEY:
-            api_targets.append(("https://openrouter.ai/api/v1/chat/completions", settings.OPENROUTER_API_KEY, "nvidia/nemotron-3.5-lightning:free", "openrouter_free"))
-        if settings.MISTRAL_API_KEY:
-            api_targets.append(("https://api.mistral.ai/v1/chat/completions", settings.MISTRAL_API_KEY, "mistral-small-latest", "mistral_ai"))
+        try:
+            llm_res = await asyncio.wait_for(
+                llm_service.generate(
+                    prompt=user_prompt,
+                    system_prompt=cls.SYSTEM_PROMPT,
+                    max_tokens=2048,
+                    temperature=0.2,
+                    response_format={"type": "json_object"},
+                ),
+                timeout=20.0,
+            )
+            provider = str(llm_res.get("provider") or "none")
+            content = str(llm_res.get("text") or "").strip()
+            if provider != "none" and content:
+                clean_json_str = cls._clean_json(content)
+                data = json.loads(clean_json_str)
 
-        if api_targets:
-            async with httpx.AsyncClient(timeout=14.0) as client:
-                for endpoint_url, api_key, model, provider_tag in api_targets:
-                    try:
-                        resp = await client.post(
-                            endpoint_url,
-                            headers={
-                                "Authorization": f"Bearer {api_key}",
-                                "Content-Type": "application/json",
-                            },
-                            json={
-                                "model": model,
-                                "messages": [
-                                    {"role": "system", "content": cls.SYSTEM_PROMPT},
-                                    {"role": "user", "content": user_prompt},
-                                ],
-                                "response_format": {"type": "json_object"},
-                                "temperature": 0.2,
-                            },
-                        )
-                        if resp.status_code == 200:
-                            raw_resp = resp.json()
-                            usage = raw_resp.get("usage", {})
-                            p_tok = int(usage.get("prompt_tokens") or 0)
-                            c_tok = int(usage.get("completion_tokens") or 0)
-                            t_tok = int(usage.get("total_tokens") or (p_tok + c_tok))
+                # Extract rubric safely with key normalization
+                r_raw = data.get("rubric_breakdown") or {}
+                if "core_tech" in r_raw and "core_tech_score" not in r_raw:
+                    r_raw["core_tech_score"] = r_raw["core_tech"]
+                if "project_depth" in r_raw and "project_depth_score" not in r_raw:
+                    r_raw["project_depth_score"] = r_raw["project_depth"]
+                if "role_readiness" in r_raw and "role_readiness_score" not in r_raw:
+                    r_raw["role_readiness_score"] = r_raw["role_readiness"]
+                if "gap_learnability" in r_raw and "gap_learnability_score" not in r_raw:
+                    r_raw["gap_learnability_score"] = r_raw["gap_learnability"]
 
-                            # Print prominent token metrics directly to the server terminal
-                            print(
-                                f"\n\033[1;36m+==================== [AI API TOKEN USAGE] ====================+\033[0m\n"
-                                f"  \033[1mAPI Endpoint:\033[0m      {endpoint_url}\n"
-                                f"  \033[1mProvider:\033[0m          {provider_tag.upper()}\n"
-                                f"  \033[1mModel:\033[0m             {model}\n"
-                                f"  \033[1;33mPrompt Tokens:\033[0m     {p_tok:,}\n"
-                                f"  \033[1;32mCompletion Tokens:\033[0m {c_tok:,}\n"
-                                f"  \033[1;35mTotal Tokens Used:\033[0m {t_tok:,}\n"
-                                f"\033[1;36m+==============================================================+\033[0m\n",
-                                flush=True
-                            )
-                            logger.info(
-                                "[AI Token Usage] Provider: %s | Model: %s | Prompt: %d | Completion: %d | Total: %d",
-                                provider_tag, model, p_tok, c_tok, t_tok
-                            )
+                cheat_data = dict(data.get("recruiter_cheat_sheet") or {})
+                if not cheat_data.get("round_focus"):
+                    cheat_data["round_focus"] = cls._default_round_focus(current_round)
 
-                            content = raw_resp["choices"][0]["message"]["content"]
-                            clean_json_str = cls._clean_json(content)
-                            data = json.loads(clean_json_str)
+                source_tag = _PROVIDER_SOURCE_MAP.get(provider, provider)
+                validated = SmartAIMatchResponse(
+                    overall_match_score=int(data.get("overall_match_score", 65)),
+                    fit_level=str(data.get("fit_level", "Medium Fit")),
+                    role_archetype=role_archetype,
+                    calibrated_weights=weights,
+                    current_round=current_round,
+                    rubric_breakdown=RubricBreakdown(**r_raw),
+                    semantic_equivalences=[
+                        SemanticEquivalence(**eq) for eq in data.get("semantic_equivalences", [])
+                        if isinstance(eq, dict) and eq.get("student_skill") and eq.get("job_requirement")
+                    ],
+                    project_evidence=[
+                        ProjectEvidence(**pe) for pe in data.get("project_evidence", [])
+                        if isinstance(pe, dict) and pe.get("project_title")
+                    ],
+                    critical_skill_gaps=[str(g) for g in data.get("critical_skill_gaps", []) if g][:3],
+                    predicted_interview_questions=[
+                        PredictedInterviewQuestion(**pq)
+                        for pq in data.get("predicted_interview_questions", [])
+                        if isinstance(pq, dict) and pq.get("question")
+                    ][:2],
+                    recruiter_cheat_sheet=RecruiterScreeningCheatSheet(**cheat_data),
+                    student_prep_checklist=[str(c) for c in data.get("student_prep_checklist", []) if c][:3],
+                    source=source_tag,
+                    model_used=llm_res.get("model"),
+                    tokens_used=llm_res.get("tokens_used"),
+                )
 
-                            # Extract rubric safely with key normalization
-                            r_raw = data.get("rubric_breakdown") or {}
-                            if "core_tech" in r_raw and "core_tech_score" not in r_raw:
-                                r_raw["core_tech_score"] = r_raw["core_tech"]
-                            if "project_depth" in r_raw and "project_depth_score" not in r_raw:
-                                r_raw["project_depth_score"] = r_raw["project_depth"]
-                            if "role_readiness" in r_raw and "role_readiness_score" not in r_raw:
-                                r_raw["role_readiness_score"] = r_raw["role_readiness"]
-                            if "gap_learnability" in r_raw and "gap_learnability_score" not in r_raw:
-                                r_raw["gap_learnability_score"] = r_raw["gap_learnability"]
-
-                            # Validate schema
-                            validated = SmartAIMatchResponse(
-                                overall_match_score=int(data.get("overall_match_score", 65)),
-                                fit_level=str(data.get("fit_level", "Medium Fit")),
-                                role_archetype=role_archetype,
-                                calibrated_weights=weights,
-                                current_round=current_round,
-                                rubric_breakdown=RubricBreakdown(**r_raw),
-                                semantic_equivalences=[
-                                    SemanticEquivalence(**eq) for eq in data.get("semantic_equivalences", [])
-                                    if isinstance(eq, dict) and eq.get("student_skill") and eq.get("job_requirement")
-                                ],
-                                project_evidence=[
-                                    ProjectEvidence(**pe) for pe in data.get("project_evidence", [])
-                                    if isinstance(pe, dict) and pe.get("project_title")
-                                ],
-                                critical_skill_gaps=[str(g) for g in data.get("critical_skill_gaps", []) if g][:3],
-                                predicted_interview_questions=[
-                                    PredictedInterviewQuestion(**pq)
-                                    for pq in data.get("predicted_interview_questions", [])
-                                    if isinstance(pq, dict) and pq.get("question")
-                                ][:2],
-                                recruiter_cheat_sheet=RecruiterScreeningCheatSheet(
-                                    **(data.get("recruiter_cheat_sheet") or {})
-                                ),
-                                student_prep_checklist=[str(c) for c in data.get("student_prep_checklist", []) if c][:3],
-                                source=provider_tag,
-                                model_used=model,
-                                tokens_used={"prompt_tokens": p_tok, "completion_tokens": c_tok, "total_tokens": t_tok},
-                            )
-
-                            # Save to Cache in background
-                            await cls._save_to_cache(cache_key, student_id, drive_id, validated.model_dump())
-                            return validated
-
-                        elif resp.status_code == 429:
-                            logger.warning(f"Provider {provider_tag} model {model} rate limited (429), attempting next.")
-                            continue
-                        else:
-                            logger.warning(f"Provider {provider_tag} model {model} returned {resp.status_code}: {resp.text[:100]}")
-                    except Exception as e:
-                        logger.warning(f"Call to {provider_tag} ({model}) failed: {e}")
-                        continue
+                await cls._save_to_cache(cache_key, student_id, drive_id, validated.model_dump())
+                return validated
+        except Exception as e:
+            logger.warning(f"Centralized AI match call failed: {e}")
 
         # 3. Deterministic Heuristic Fallback
         logger.info(f"Using heuristic fallback for student {student_id} and drive {drive_id}")
@@ -474,6 +429,14 @@ Placement Role:
                 pass
 
         return fallback
+
+    @staticmethod
+    def _default_round_focus(current_round: int) -> str:
+        if current_round <= 1:
+            return "Round 1 Objective: Validate core syntax, fundamental problem-solving, and foundational logic."
+        if current_round == 2:
+            return "Round 2 Objective: Deep-dive into project architecture, API concurrency, and design trade-offs."
+        return f"Round {current_round} Objective: Production readiness, cloud deployment, resilience, and behavioral STAR fit."
 
     @classmethod
     def _clean_json(cls, raw: str) -> str:
@@ -530,7 +493,7 @@ Placement Role:
 
         # 1. Core Tech Score
         overlap_ratio = match_count / total_req
-        core_tech_score = int(min(100, overlap_ratio * 100))
+        core_tech_score = min(100, overlap_ratio * 100)
 
         # 2. Project Depth Score
         project_depth_score = 50
@@ -560,12 +523,12 @@ Placement Role:
         w_r = weights.get("readiness", 15) / 100.0
         w_l = weights.get("learnability", 15) / 100.0
 
-        overall = int(round(
+        overall = round(
             w_c * core_tech_score
             + w_p * project_depth_score
             + w_r * role_readiness_score
             + w_l * gap_learnability_score
-        ))
+        )
 
         fit_level = "High Fit" if overall >= 75 else ("Medium Fit" if overall >= 50 else "Needs Preparation")
 
@@ -616,12 +579,7 @@ Placement Role:
             )
 
         # Round Focus & Objectives
-        if current_round <= 1:
-            round_focus = "Round 1 Objective: Validate core syntax, fundamental problem-solving, and foundational logic."
-        elif current_round == 2:
-            round_focus = "Round 2 Objective: Deep-dive into project architecture, API concurrency, and design trade-offs."
-        else:
-            round_focus = f"Round {current_round} Objective: Production readiness, cloud deployment, resilience, and behavioral STAR fit."
+        round_focus = cls._default_round_focus(current_round)
 
         # Predicted Interview Questions with Answer Benchmarks
         questions: List[PredictedInterviewQuestion] = []

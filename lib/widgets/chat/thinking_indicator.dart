@@ -46,7 +46,7 @@ class ChatBrandGlyph extends StatelessWidget {
       height: size,
       padding: EdgeInsets.all(size * 0.12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: ChatTheme.of(context).textPrimary,
         borderRadius: BorderRadius.circular(size * 0.28),
       ),
       child: image,

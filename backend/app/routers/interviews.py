@@ -2,11 +2,12 @@ import uuid
 import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.database import interviews_collection, students_collection, notifications_collection
+from app.database import interviews_collection, students_collection
 from app.dependencies import get_current_user, require_role
+from app.services.push_notification_service import notify
 
 logger = logging.getLogger("talentloq.interviews")
 
@@ -25,6 +26,7 @@ class InterviewBookingRequest(BaseModel):
 @router.post("/schedule", status_code=status.HTTP_201_CREATED)
 async def schedule_candidate_interview(
     data: InterviewBookingRequest,
+    background_tasks: BackgroundTasks,
     token_payload: dict = Depends(require_role("recruiter")),
 ):
     """
@@ -64,20 +66,20 @@ async def schedule_candidate_interview(
 
     await interviews_collection.insert_one(doc)
 
-    # Push notification to student with canonical recipient_id and recipient_email
-    notif_doc = {
-        "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-        "recipient_id": student_user_id,
-        "recipient_email": student_email,
-        "user_id": student_user_id,
-        "student_id": data.student_id,
-        "title": "Interview Scheduled!",
-        "message": f"Your {data.interview_type} interview is scheduled on {data.date} at {data.time_slot}.",
-        "type": "interview_scheduled",
-        "is_read": False,
-        "created_at": now,
-    }
-    await notifications_collection.insert_one(notif_doc)
+    # Dispatch unified inbox + FCM push notification to student
+    await notify(
+        user_ids=[student_user_id],
+        type="round_outcome",
+        title="Interview Scheduled!",
+        body=f"Your {data.interview_type} interview is scheduled on {data.date} at {data.time_slot}.",
+        data={
+            "type": "round_outcome",
+            "entity_id": interview_id,
+            "interview_id": interview_id,
+            "drive_id": data.drive_id or "",
+        },
+        background_tasks=background_tasks,
+    )
 
     return {
         "message": f"Interview scheduled successfully with {candidate_name}.",

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../core/navigation/app_route.dart';
 import '../services/recruiter_service.dart';
 import '../core/motion/app_motion.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
+import '../theme/app_theme.dart';
+import 'app_ui.dart';
 import 'skeleton_widgets.dart';
 import 'app_avatar.dart';
 
@@ -112,15 +114,16 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
     }
   }
 
-  Color _getScoreColor(int score) {
-    if (score >= 75) return AppColors.success;
-    if (score >= 50) return AppColors.warning;
-    return AppColors.error;
+  Color _getScoreColor(int score, AppSemanticColors semantics, ColorScheme scheme) {
+    if (score >= 75) return semantics.success;
+    if (score >= 50) return semantics.warning;
+    return scheme.error;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
     return DraggableScrollableSheet(
@@ -130,7 +133,7 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+            color: scheme.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Column(
@@ -142,16 +145,15 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                    color: scheme.outlineVariant,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
               const SizedBox(height: 12),
 
-              // Header
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                 child: Row(
                   children: [
                     AppAvatar(
@@ -159,86 +161,64 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
                       imageUrl: '',
                       fallbackText: widget.studentName,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  widget.studentName,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),                              
-                            ],
+                          Text(
+                            widget.studentName,
+                            style: theme.textTheme.titleMedium,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 1),
                           Text(
                             'Target: ${widget.jobTitle}',
-                            style: const TextStyle(fontSize: 11.5, color: AppColors.lightTextSecondary),
+                            style: theme.textTheme.bodySmall,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
                     ),
                     if (_isRefreshing)
-                      const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     else
                       IconButton(
                         icon: const Icon(Icons.refresh_rounded, size: 20),
                         onPressed: () => _fetchInsight(bypassCache: true),
-                        tooltip: 'Re-analyze',
+                        tooltip: 'Refresh summary',
                       ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded),
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close_rounded, size: 20),
                       onPressed: () => Navigator.pop(context),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 16),
-
-              // Content Body
+              const Divider(height: AppSpacing.lg),
               Expanded(
                 child: AppAnimatedSwitcher(
                   duration: AppMotion.quick,
                   child: _isLoading
                       ? ListView(
                           key: const ValueKey('loading'),
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(AppSpacing.lg),
                           children: const [
                             DriveCardSkeleton(),
-                            SizedBox(height: 12),
+                            SizedBox(height: AppSpacing.md),
                             DriveCardSkeleton(),
                           ],
                         )
                       : (_errorMessage != null || _insightData == null)
                           ? KeyedSubtree(
                               key: const ValueKey('error'),
-                              child: Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(24),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.info_outline_rounded, size: 40, color: AppColors.warning),
-                                      const SizedBox(height: 12),
-                                      Text(_errorMessage ?? 'Insight unavailable.', style: const TextStyle(fontSize: 14)),
-                                      const SizedBox(height: 12),
-                                      AppScaleOnTap(
-                                        enableHaptics: true,
-                                        child: ElevatedButton(
-                                          style: ElevatedButton.styleFrom(minimumSize: const Size(120, 44)),
-                                          onPressed: () => _fetchInsight(bypassCache: true),
-                                          child: const Text('Try Again'),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                              child: ErrorState(
+                                message: _errorMessage ?? 'Summary unavailable.',
+                                onRetry: () => _fetchInsight(bypassCache: true),
                               ),
                             )
                           : KeyedSubtree(
@@ -247,45 +227,45 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
                             ),
                 ),
               ),
-
-              // Bottom Action Bar
               Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkBackground : AppColors.lightBackground,
+                  color: theme.colorScheme.surface,
                   border: Border(
-                    top: BorderSide(
-                      color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                    ),
+                    top: BorderSide(color: theme.colorScheme.outlineVariant),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    if (widget.onViewResume != null)
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            widget.onViewResume?.call();
-                          },
-                          icon: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.error, size: 16),
-                          label: const Text('View Resume', style: TextStyle(fontSize: 12)),
+                child: SafeArea(
+                  top: false,
+                  child: Row(
+                    children: [
+                      if (widget.onViewResume != null)
+                        Expanded(
+                          child: AppButton.secondary(
+                            label: 'View resume',
+                            icon: Icons.picture_as_pdf_rounded,
+                            onPressed: () {
+                              Navigator.pop(context);
+                              widget.onViewResume?.call();
+                            },
+                          ),
                         ),
-                      ),
-                    if (widget.onViewResume != null && widget.onRecordRound != null)
-                      const SizedBox(width: 10),
-                    if (widget.onRecordRound != null)
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            widget.onRecordRound?.call();
-                          },
-                          icon: const Icon(Icons.how_to_reg_rounded, size: 16),
-                          label: const Text('Record Round', style: TextStyle(fontSize: 12)),
+                      if (widget.onViewResume != null &&
+                          widget.onRecordRound != null)
+                        const SizedBox(width: AppSpacing.md),
+                      if (widget.onRecordRound != null)
+                        Expanded(
+                          child: AppButton.primary(
+                            label: 'Record round',
+                            icon: Icons.how_to_reg_rounded,
+                            onPressed: () {
+                              Navigator.pop(context);
+                              widget.onRecordRound?.call();
+                            },
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -314,7 +294,13 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
     final equivalences = (data['semantic_equivalences'] as List?) ?? [];
     final evidenceList = (data['project_evidence'] as List?) ?? [];
 
-    final scoreColor = _getScoreColor(overallScore);
+    final semantics = AppSemanticColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final scoreColor = _getScoreColor(overallScore, semantics, scheme);
+    final scoreTextColor =
+        ThemeData.estimateBrightnessForColor(scoreColor) == Brightness.dark
+            ? Colors.white
+            : Colors.black;
 
     return ListView(
       controller: scrollController,
@@ -335,7 +321,11 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
                 backgroundColor: scoreColor,
                 child: Text(
                   '$overallScore%',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  style: TextStyle(
+                    color: scoreTextColor,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
@@ -370,13 +360,13 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
                       const SizedBox(height: 2),
                       Text(
                         roleArchetype,
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: semantics.textSecondary),
                       ),
                     ],
                     const SizedBox(height: 2),
                     Text(
                       recommendation.isNotEmpty ? recommendation : 'Review project evidence and probe technical depth.',
-                      style: TextStyle(fontSize: 11.5, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+                      style: TextStyle(fontSize: 11.5, color: semantics.textSecondary),
                     ),
                   ],
                 ),
@@ -386,176 +376,90 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
         ),
         const SizedBox(height: 16),
 
-        // 30-Second Recruiter Cheat Sheet Header
-        const Row(
+        Row(
           children: [
-            Icon(Icons.bolt_rounded, size: 18, color: AppColors.warning),
-            SizedBox(width: 6),
-            Text('30-Second Screening Cheat Sheet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            Icon(Icons.bolt_rounded, size: 18, color: AppSemanticColors.of(context).warning),
+            const SizedBox(width: AppSpacing.xs),
+            Text('Screening summary', style: Theme.of(context).textTheme.titleSmall),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
 
-        // Round Focus Strategic Objective
         if (roundFocus.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurfaceContainer : AppColors.lightSurfaceContainer,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-              ),
-            ),
+          AppCard(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            padding: const EdgeInsets.all(AppSpacing.md),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.gps_fixed_rounded, size: 15, color: AppColors.lightPrimary),
-                const SizedBox(width: 8),
+                Icon(Icons.gps_fixed_rounded, size: 16, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: Text(
-                    roundFocus,
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                  ),
+                  child: Text(roundFocus, style: Theme.of(context).textTheme.bodyMedium),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
         ],
 
-        // Key Strengths
         if (strengths.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.success.withValues(alpha: 0.25)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.star_rounded, size: 15, color: AppColors.success),
-                    SizedBox(width: 6),
-                    Text('Key Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: AppColors.success)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                for (final s in strengths) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('• ', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.success)),
-                        Expanded(
-                          child: Text(s.toString(), style: const TextStyle(fontSize: 11.5)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          _buildBulletBox(
+            context,
+            title: 'Strengths',
+            icon: Icons.star_rounded,
+            color: AppSemanticColors.of(context).success,
+            bgColor: AppSemanticColors.of(context).successBg,
+            items: strengths,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
         ],
 
-        // Blindspots to Probe
         if (blindspots.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.warning.withValues(alpha: 0.25)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.visibility_outlined, size: 15, color: AppColors.warning),
-                    SizedBox(width: 6),
-                    Text('Blindspots & Unverified Areas to Probe', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: AppColors.warning)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                for (final b in blindspots) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('• ', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.warning)),
-                        Expanded(
-                          child: Text(b.toString(), style: const TextStyle(fontSize: 11.5)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          _buildBulletBox(
+            context,
+            title: 'Areas to verify',
+            icon: Icons.visibility_outlined,
+            color: AppSemanticColors.of(context).warning,
+            bgColor: AppSemanticColors.of(context).warningBg,
+            items: blindspots,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
         ],
 
-        // Suggested Technical Icebreaker
         if (icebreaker.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.primaryLightBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.lightPrimary.withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.chat_bubble_outline_rounded, size: 15, color: AppColors.lightPrimary),
-                    SizedBox(width: 6),
-                    Text('Recommended Technical Icebreaker', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: AppColors.lightPrimary)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '"$icebreaker"',
-                  style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
-                ),
-              ],
-            ),
+          _buildBulletBox(
+            context,
+            title: 'Suggested opening question',
+            icon: Icons.chat_bubble_outline_rounded,
+            color: Theme.of(context).colorScheme.primary,
+            bgColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
+            items: ['"$icebreaker"'],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
         ],
 
-        // 4-Pillar Calibrated Breakdown with Dynamic Role Weights
-        const Text('Calibrated Scoring Rubric', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        const SizedBox(height: 8),
-        _buildRubricBar('Core Tech Stack (${weights['core'] ?? 40}%)', (rubric['core_tech_score'] as num?)?.toInt() ?? 70, isDark),
-        const SizedBox(height: 6),
-        _buildRubricBar('Project Architecture (${weights['project'] ?? 30}%)', (rubric['project_depth_score'] as num?)?.toInt() ?? 65, isDark),
-        const SizedBox(height: 6),
-        _buildRubricBar('Role Readiness & Tooling (${weights['readiness'] ?? 15}%)', (rubric['role_readiness_score'] as num?)?.toInt() ?? 60, isDark),
-        const SizedBox(height: 6),
-        _buildRubricBar('Skill Gap Learnability (${weights['learnability'] ?? 15}%)', (rubric['gap_learnability_score'] as num?)?.toInt() ?? 75, isDark),
-        const SizedBox(height: 16),
+        Text('Score breakdown', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: AppSpacing.sm),
+        _buildRubricBar(context, 'Core skills (${weights['core'] ?? 40}%)', (rubric['core_tech_score'] as num?)?.toInt() ?? 70),
+        const SizedBox(height: AppSpacing.sm),
+        _buildRubricBar(context, 'Project depth (${weights['project'] ?? 30}%)', (rubric['project_depth_score'] as num?)?.toInt() ?? 65),
+        const SizedBox(height: AppSpacing.sm),
+        _buildRubricBar(context, 'Role readiness (${weights['readiness'] ?? 15}%)', (rubric['role_readiness_score'] as num?)?.toInt() ?? 60),
+        const SizedBox(height: AppSpacing.sm),
+        _buildRubricBar(context, 'Learning readiness (${weights['learnability'] ?? 15}%)', (rubric['gap_learnability_score'] as num?)?.toInt() ?? 75),
+        const SizedBox(height: AppSpacing.lg),
 
         // Questions to Ask Candidate with Answer Benchmarks
         if (questions.isNotEmpty) ...[
-          const Row(
+          Row(
             children: [
-              Icon(Icons.contact_support_outlined, size: 16, color: AppColors.lightPrimary),
-              SizedBox(width: 6),
-              Text('Targeted Technical Round Questions', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Icon(Icons.contact_support_outlined, size: 18, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Text('Suggested interview questions', style: Theme.of(context).textTheme.titleSmall),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           for (int i = 0; i < questions.length; i++) ...[
             () {
               final rawQ = questions[i];
@@ -566,174 +470,224 @@ class _RecruiterAIInsightModalState extends State<RecruiterAIInsightModal> {
               final expectedConcept = qMap['expected_concept']?.toString();
               final strongSignal = qMap['strong_signal']?.toString();
               final redFlagSignal = qMap['red_flag_signal']?.toString();
+              final semantics = AppSemanticColors.of(context);
+              final theme = Theme.of(context);
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkBackground : AppColors.lightBackground,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryLightBg,
-                            borderRadius: BorderRadius.circular(6),
+              return Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: AppCard(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  color: theme.colorScheme.surfaceContainerLow,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppStatusBadge(
+                            label: 'Q${i + 1}',
+                            foregroundColor: theme.colorScheme.primary,
+                            backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.12),
                           ),
-                          child: Text('Q${i + 1}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.lightPrimary)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            qText,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(qText, style: theme.textTheme.titleSmall),
                           ),
+                        ],
+                      ),
+                      if (expectedConcept != null && expectedConcept.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.track_changes_rounded, size: 14, color: semantics.textSecondary),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text('Look for: $expectedConcept', style: theme.textTheme.bodySmall),
+                            ),
+                          ],
                         ),
                       ],
-                    ),
-                    if (expectedConcept != null && expectedConcept.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        '🎯 Look for: $expectedConcept',
-                        style: TextStyle(fontSize: 11, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-                      ),
-                    ],
-                    if (strongSignal != null && strongSignal.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('🟢 ', style: TextStyle(fontSize: 9)),
-                          Expanded(
-                            child: Text(
-                              'Strong Signal: $strongSignal',
-                              style: const TextStyle(fontSize: 10.5, color: AppColors.success, fontWeight: FontWeight.w500),
+                      if (strongSignal != null && strongSignal.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.check_circle_outline_rounded, size: 14, color: semantics.success),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                'Strong answer: $strongSignal',
+                                style: theme.textTheme.bodySmall?.copyWith(color: semantics.success),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (redFlagSignal != null && redFlagSignal.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('🔴 ', style: TextStyle(fontSize: 9)),
-                          Expanded(
-                            child: Text(
-                              'Red Flag: $redFlagSignal',
-                              style: const TextStyle(fontSize: 10.5, color: AppColors.error, fontWeight: FontWeight.w500),
+                          ],
+                        ),
+                      ],
+                      if (redFlagSignal != null && redFlagSignal.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.warning_amber_rounded, size: 14, color: semantics.error),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                'Watch out for: $redFlagSignal',
+                                style: theme.textTheme.bodySmall?.copyWith(color: semantics.error),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               );
             }(),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
         ],
 
-        // Mined Project Evidence
         if (evidenceList.isNotEmpty) ...[
-          const Row(
+          Row(
             children: [
-              Icon(Icons.inventory_2_outlined, size: 16, color: AppColors.lightPrimary),
-              SizedBox(width: 6),
-              Text('Mined Project Architecture & Proof', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Icon(Icons.inventory_2_outlined, size: 18, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Text('Project evidence', style: Theme.of(context).textTheme.titleSmall),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.sm),
           for (final ev in evidenceList) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkBackground : AppColors.lightBackground,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(ev['project_title']?.toString() ?? 'Project', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
-                  const SizedBox(height: 2),
-                  Text(
-                    ev['evidence']?.toString() ?? '',
-                    style: TextStyle(fontSize: 11, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-                  ),
-                ],
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: AppCard(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ev['project_title']?.toString() ?? 'Project',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      ev['evidence']?.toString() ?? '',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
         ],
 
-        // Semantic Equivalences
         if (equivalences.isNotEmpty) ...[
-          const Row(
+          Row(
             children: [
-              Icon(Icons.alt_route_rounded, size: 16, color: AppColors.lightPrimary),
-              SizedBox(width: 6),
-              Text('Semantic Equivalences', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Icon(Icons.alt_route_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Text('Related skills', style: Theme.of(context).textTheme.titleSmall),
             ],
           ),
-          const SizedBox(height: 8),
-          for (final eq in equivalences) ...[
+          const SizedBox(height: AppSpacing.sm),
+          for (final eq in equivalences)
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
               child: Row(
                 children: [
-                  Text(eq['student_skill']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: AppColors.lightPrimary)),
-                  const SizedBox(width: 6),
-                  const Icon(Icons.arrow_forward_rounded, size: 12, color: AppColors.lightTextSecondary),
-                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      eq['student_skill']?.toString() ?? '',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Icon(Icons.arrow_forward_rounded, size: 14, color: AppSemanticColors.of(context).textSecondary),
+                  const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
                       '${eq['job_requirement']} (${eq['transferability']})',
-                      style: const TextStyle(fontSize: 11.5),
+                      style: Theme.of(context).textTheme.bodySmall,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.md),
         ],
       ],
     );
   }
 
-  Widget _buildRubricBar(String title, int score, bool isDark) {
-    final color = _getScoreColor(score);
+  Widget _buildBulletBox(
+    BuildContext context, {
+    required String title,
+    required IconData icon,
+    required Color color,
+    required Color bgColor,
+    required List<dynamic> items,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                title,
+                style: theme.textTheme.labelLarge?.copyWith(color: color),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: Text('• $item', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRubricBar(BuildContext context, String title, int score) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+    final color = _getScoreColor(score, semantics, theme.colorScheme);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(title, style: TextStyle(fontSize: 11, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary)),
-            Text('$score/100', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color)),
+            Flexible(child: Text(title, style: theme.textTheme.bodySmall)),
+            const SizedBox(width: AppSpacing.sm),
+            Text('$score/100', style: theme.textTheme.labelMedium?.copyWith(color: color)),
           ],
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.xs),
         ClipRRect(
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: BorderRadius.circular(AppSpacing.xs),
           child: LinearProgressIndicator(
             value: score / 100.0,
-            minHeight: 4.5,
-            backgroundColor: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
+            minHeight: 4,
+            backgroundColor: theme.colorScheme.surfaceContainerHigh,
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../services/drive_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 import '../recruiter/offer_setup_modal.dart';
 
 class OfferDetailsScreen extends StatefulWidget {
@@ -43,32 +44,41 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   void initState() {
     super.initState();
     _currentOffer = Map<String, dynamic>.from(widget.offerDetails);
-    _currentOutcome = (widget.status['final_outcome'] ?? 'selected').toString().toLowerCase();
+    _currentOutcome = (widget.status['final_outcome'] ?? 'selected')
+        .toString()
+        .toLowerCase();
   }
 
-  String get _driveId => (widget.drive['drive_id'] ?? widget.drive['listing_id'] ?? '').toString();
-  String get _companyName => (widget.drive['company_name'] ?? 'Company').toString();
-  String get _roleTitle => (_currentOffer['role_title'] ?? widget.drive['drive_title'] ?? widget.drive['interview_job'] ?? 'Placement Position').toString();
+  String get _driveId =>
+      (widget.drive['drive_id'] ?? widget.drive['listing_id'] ?? '').toString();
+  String get _companyName =>
+      (widget.drive['company_name'] ?? 'Company').toString();
+  String get _roleTitle =>
+      (_currentOffer['role_title'] ??
+              widget.drive['drive_title'] ??
+              widget.drive['interview_job'] ??
+              'Placement role')
+          .toString();
 
-  String _formatIndianCurrency(dynamic value, {bool showLakhSuffixIfSmall = false}) {
-    if (value == null) return '₹0';
+  String _formatIndianCurrency(
+    dynamic value, {
+    bool showLakhSuffixIfSmall = false,
+  }) {
+    if (value == null) return 'Not specified';
     final str = value.toString().replaceAll('₹', '').replaceAll(',', '').trim();
-    if (str.isEmpty) return '₹0';
+    if (str.isEmpty) return 'Not specified';
 
     final numVal = double.tryParse(str);
     if (numVal == null) return str.startsWith('₹') ? str : '₹$str';
 
-    // If a small value like 1.5 was passed for bonus/stocks and caller requests suffix:
     if (numVal > 0 && numVal < 1000 && showLakhSuffixIfSmall) {
-      final lakhStr = numVal % 1 == 0 ? numVal.toInt().toString() : numVal.toStringAsFixed(2);
+      final lakhStr = numVal % 1 == 0
+          ? numVal.toInt().toString()
+          : numVal.toStringAsFixed(2);
       return '₹$lakhStr Lakhs';
     }
 
-    // Convert LPA decimal to full rupees if value is < 1000 (e.g. 12.0 or 50.0)
-    double rupees = numVal;
-    if (numVal > 0 && numVal < 1000) {
-      rupees = numVal * 100000;
-    }
+    final rupees = (numVal > 0 && numVal < 1000) ? numVal * 100000 : numVal;
 
     try {
       final formatter = NumberFormat.currency(
@@ -80,10 +90,10 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     } catch (_) {
       final isInt = rupees % 1 == 0;
       final intPart = rupees.toInt().toString();
-      String formattedInt = intPart;
+      var formattedInt = intPart;
       if (intPart.length > 3) {
         final last3 = intPart.substring(intPart.length - 3);
-        String remaining = intPart.substring(0, intPart.length - 3);
+        var remaining = intPart.substring(0, intPart.length - 3);
         final chunks = <String>[];
         while (remaining.length > 2) {
           chunks.insert(0, remaining.substring(remaining.length - 2));
@@ -92,17 +102,34 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
         if (remaining.isNotEmpty) chunks.insert(0, remaining);
         formattedInt = '${chunks.join(',')},$last3';
       }
-      final decPart = isInt ? '' : '.${(rupees - rupees.toInt()).toStringAsFixed(2).substring(2)}';
+      final decPart = isInt
+          ? ''
+          : '.${(rupees - rupees.toInt()).toStringAsFixed(2).substring(2)}';
       return '₹$formattedInt$decPart';
     }
   }
 
   String _formatDate(dynamic dateStr) {
-    if (dateStr == null || dateStr.toString().trim().isEmpty) return 'Not Specified';
+    if (dateStr == null || dateStr.toString().trim().isEmpty) {
+      return 'Not specified';
+    }
     final s = dateStr.toString().trim();
     try {
       final dt = DateTime.parse(s);
-      final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const months = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
       return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
     } catch (_) {
       return s;
@@ -110,34 +137,36 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   }
 
   Future<void> _handleAccept() async {
+    final semantics = AppSemanticColors.of(context);
+    final theme = Theme.of(context);
+
     final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.check_circle_rounded, color: AppColors.success, size: 24),
-            SizedBox(width: 8),
-            Text('Accept Placement Offer?'),
+            Icon(Icons.check_circle_rounded, color: semantics.success),
+            const SizedBox(width: AppSpacing.sm),
+            const Expanded(child: Text('Accept offer?')),
           ],
         ),
         content: Text(
-          'Are you sure you want to accept the official placement offer from $_companyName for the position of "$_roleTitle"?\n\nYour acceptance will be notified to the recruitment team immediately.',
-          style: const TextStyle(fontSize: 14),
+          'Accept the offer from $_companyName for "$_roleTitle"? The recruitment team will be notified.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Review Later'),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.success,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              backgroundColor: semantics.success,
+              foregroundColor: ThemeData.estimateBrightnessForColor(semantics.success) == Brightness.dark
+                  ? Colors.white
+                  : Colors.black,
             ),
-            child: const Text('Confirm & Accept'),
+            child: const Text('Accept'),
           ),
         ],
       ),
@@ -151,114 +180,111 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     setState(() => _isAccepting = false);
 
     if (res) {
-      setState(() {
-        _currentOutcome = 'accepted';
-      });
+      setState(() => _currentOutcome = 'accepted');
       widget.onOfferActionCompleted?.call();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Congratulations! You have accepted the placement offer from $_companyName.'),
-            backgroundColor: AppColors.success,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Offer from $_companyName accepted.'),
+          backgroundColor: semantics.success,
+        ),
+      );
     } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to record offer acceptance. Please try again.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Could not accept the offer. Please try again.'),
+          backgroundColor: theme.colorScheme.error,
+        ),
+      );
     }
   }
 
   Future<void> _handleDecline() async {
+    final theme = Theme.of(context);
     final reasonController = TextEditingController();
-    final confirmed = await AppRoute.showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 24),
-            SizedBox(width: 8),
-            Text('Decline Placement Offer'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Are you sure you want to decline this offer from $_companyName? This action cannot be undone.',
-              style: const TextStyle(fontSize: 14),
+    try {
+      final confirmed = await AppRoute.showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
+              const SizedBox(width: AppSpacing.sm),
+              const Expanded(child: Text('Decline offer?')),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Decline this offer from $_companyName? This action cannot be undone.',
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: reasonController,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason (optional)',
+                    hintText: 'Add a short reason',
+                  ),
+                  maxLines: 2,
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonController,
-              decoration: InputDecoration(
-                labelText: 'Reason for Declining (Optional)',
-                hintText: 'e.g. Accepted another offer / Relocation constraints',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: theme.colorScheme.error,
+                foregroundColor: theme.colorScheme.onError,
               ),
-              maxLines: 2,
+              child: const Text('Decline'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Confirm Decline'),
-          ),
-        ],
-      ),
-    );
+      );
 
-    if (confirmed != true) return;
+      if (confirmed != true) return;
 
-    setState(() => _isDeclining = true);
-    final res = await _driveService.declineOffer(_driveId, reason: reasonController.text.trim());
-    if (!mounted) return;
-    setState(() => _isDeclining = false);
+      setState(() => _isDeclining = true);
+      final res = await _driveService.declineOffer(
+        _driveId,
+        reason: reasonController.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() => _isDeclining = false);
 
-    if (res) {
-      setState(() {
-        _currentOutcome = 'declined';
-      });
-      widget.onOfferActionCompleted?.call();
-      if (mounted) {
+      if (res) {
+        setState(() => _currentOutcome = 'declined');
+        widget.onOfferActionCompleted?.call();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Offer from $_companyName has been declined.'),
-            backgroundColor: AppColors.error,
+            content: Text('Offer from $_companyName declined.'),
+            backgroundColor: theme.colorScheme.error,
           ),
         );
-      }
-    } else {
-      if (mounted) {
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to decline offer. Please try again.'),
-            backgroundColor: AppColors.error,
+          SnackBar(
+            content: const Text(
+              'Could not decline the offer. Please try again.',
+            ),
+            backgroundColor: theme.colorScheme.error,
           ),
         );
       }
+    } finally {
+      reasonController.dispose();
     }
   }
 
   Future<void> _openOfferSetup() async {
+    final semantics = AppSemanticColors.of(context);
     final updated = await OfferSetupModal.show(
       context,
       driveId: _driveId,
@@ -270,16 +296,13 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     );
 
     if (updated == true) {
-      // Re-fetch or reload
-      setState(() {
-        // Modal updated backend successfully
-      });
+      setState(() {});
       widget.onOfferActionCompleted?.call();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Offer details updated successfully!'),
-            backgroundColor: AppColors.success,
+          SnackBar(
+            content: const Text('Offer details updated.'),
+            backgroundColor: semantics.success,
           ),
         );
       }
@@ -287,32 +310,11 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   }
 
   Future<void> _openOfferLetter(String url) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (url.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           behavior: SnackBarBehavior.floating,
-          backgroundColor: isDark ? const Color(0xFF2A2415) : const Color(0xFFFFFBEB),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: Color(0xFFFDE68A)),
-          ),
-          content: Row(
-            children: [
-              const Icon(Icons.info_outline_rounded, color: Color(0xFFB45309), size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Offer letter document is not yet available.',
-                  style: TextStyle(
-                    color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          content: Text('Offer letter is not available yet.'),
         ),
       );
       return;
@@ -320,813 +322,530 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     final uri = Uri.tryParse(url);
     if (uri != null && await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text('Unable to open offer letter link.'),
-          ),
-        );
-      }
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Could not open the offer letter link.'),
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
-    // 1. Determine offer compensation data & format in Indian numbering
-    final rawCtc = _currentOffer['ctc_lpa'] ??
+    final rawCtc =
+        _currentOffer['ctc_lpa'] ??
         widget.drive['ctc_max'] ??
-        widget.drive['ctc_min'] ??
-        '12.0';
-    final double rawCtcNum = double.tryParse(rawCtc.toString().replaceAll('₹', '').replaceAll(',', '').trim()) ?? 12.0;
+        widget.drive['ctc_min'];
+    final double? rawCtcNum = rawCtc != null
+        ? double.tryParse(
+            rawCtc.toString().replaceAll('₹', '').replaceAll(',', '').trim(),
+          )
+        : null;
 
-    // Determine rupees and LPA
-    final double totalRupees = rawCtcNum < 1000 ? rawCtcNum * 100000 : rawCtcNum;
-    final double lpaVal = totalRupees / 100000;
-    final String lpaText = '${lpaVal % 1 == 0 ? lpaVal.toInt() : lpaVal.toStringAsFixed(1)} LPA';
-    final String formattedCtc = _formatIndianCurrency(totalRupees);
+    final double? totalRupees = rawCtcNum != null
+        ? (rawCtcNum < 1000 ? rawCtcNum * 100000 : rawCtcNum)
+        : null;
+    final String lpaText = totalRupees != null
+        ? () {
+            final lpaVal = totalRupees / 100000;
+            return '${lpaVal % 1 == 0 ? lpaVal.toInt() : lpaVal.toStringAsFixed(1)} LPA';
+          }()
+        : '';
+    final String formattedCtc = totalRupees != null
+        ? _formatIndianCurrency(totalRupees)
+        : 'Not specified';
 
     final rawBase = _currentOffer['base_fixed_salary'];
-    final double baseRupees = rawBase != null
-        ? (double.tryParse(rawBase.toString().replaceAll('₹', '').replaceAll(',', '').trim()) ?? (totalRupees * 0.75))
-        : (totalRupees * 0.75);
-    final double finalBaseRupees = baseRupees < 1000 ? baseRupees * 100000 : baseRupees;
-    final String formattedBase = _formatIndianCurrency(finalBaseRupees);
+    final double? parsedBase = rawBase != null
+        ? double.tryParse(
+            rawBase.toString().replaceAll('₹', '').replaceAll(',', '').trim(),
+          )
+        : (totalRupees != null ? totalRupees * 0.75 : null);
+    final double? finalBaseRupees = parsedBase != null
+        ? (parsedBase < 1000 ? parsedBase * 100000 : parsedBase)
+        : null;
+    final String formattedBase = finalBaseRupees != null
+        ? _formatIndianCurrency(finalBaseRupees)
+        : 'Not specified';
 
-    final rawBonus = _currentOffer['joining_bonus'] ?? '1.5';
-    final String formattedBonus = _formatIndianCurrency(rawBonus, showLakhSuffixIfSmall: true);
+    final rawBonus = _currentOffer['joining_bonus'];
+    final String formattedBonus = _formatIndianCurrency(
+      rawBonus,
+      showLakhSuffixIfSmall: true,
+    );
 
-    final rawStocks = _currentOffer['stocks_esops'] ?? '1.5';
-    final String formattedStocks = _formatIndianCurrency(rawStocks, showLakhSuffixIfSmall: true);
+    final rawStocks = _currentOffer['stocks_esops'];
+    final String formattedStocks = _formatIndianCurrency(
+      rawStocks,
+      showLakhSuffixIfSmall: true,
+    );
 
-    // Monthly take-home estimate
-    final double monthlyEstimate = totalRupees / 12;
-    final String formattedMonthly = '~${_formatIndianCurrency(monthlyEstimate)} / month';
+    final String formattedMonthly = totalRupees != null
+        ? '~${_formatIndianCurrency(totalRupees / 12)} / month'
+        : 'Not specified';
 
-    // Logistics
     final joiningDate = _currentOffer['joining_date'] ?? '';
     final deadlineDate = _currentOffer['offer_deadline'] ?? '';
-    final location = _currentOffer['job_location'] ?? widget.drive['job_location'] ?? '';
-    final workMode = _currentOffer['work_mode'] ?? widget.drive['work_mode'] ?? '';
-    final probation = _currentOffer['probation_period'] ?? '';
-    final bond = _currentOffer['bond_duration'] ?? '';
+    final location =
+        (_currentOffer['job_location'] ?? widget.drive['job_location'] ?? '')
+            .toString();
+    final workMode =
+        (_currentOffer['work_mode'] ?? widget.drive['work_mode'] ?? '')
+            .toString();
+    final probation = (_currentOffer['probation_period'] ?? '').toString();
+    final bond = (_currentOffer['bond_duration'] ?? '').toString();
     final recruiterNote = (_currentOffer['recruiter_notes'] ?? '').toString();
     final offerDocUrl = (_currentOffer['offer_document_url'] ?? '').toString();
 
     final isAccepted = _currentOutcome == 'accepted';
     final isDeclined = _currentOutcome == 'declined';
 
-    return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
-      appBar: AppBar(
-        title: const Text('Placement Offer Details'),
-        actions: [
-          if (widget.isRecruiter)
-            TextButton.icon(
-              onPressed: _openOfferSetup,
-              icon: const Icon(Icons.edit_note_rounded, size: 20),
-              label: const Text('Configure'),
-            ),
-        ],
-      ),
-      body: AppAnimatedSwitcher(
-        duration: AppMotion.normal,
-        child: SingleChildScrollView(
-                key: const ValueKey('content'),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. HERO OFFER BANNER CARD (Two-line structure with zero overflow)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: isAccepted
-                            ? [const Color(0xFF15803D), const Color(0xFF22C55E)]
-                            : isDeclined
-                                ? [const Color(0xFF991B1B), const Color(0xFFEF4444)]
-                                : [
-                                    isDark ? const Color(0xFF312E81) : const Color(0xFF4F46E5),
-                                    isDark ? const Color(0xFF4338CA) : const Color(0xFF6366F1),
-                                  ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+    final statusFg = isAccepted
+        ? semantics.success
+        : isDeclined
+        ? scheme.error
+        : scheme.primary;
+    final statusBg = isAccepted
+        ? semantics.successBg
+        : isDeclined
+        ? semantics.errorBg
+        : scheme.primaryContainer;
+
+    return AppScreenScaffold(
+      title: 'Offer details',
+      scrollable: true,
+      actions: [
+        if (widget.isRecruiter)
+          TextButton.icon(
+            onPressed: _openOfferSetup,
+            icon: const Icon(Icons.edit_note_rounded, size: 20),
+            label: const Text('Edit'),
+          ),
+      ],
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppCard(
+            borderColor: statusFg.withValues(alpha: 0.35),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppStatusBadge(
+                  icon: isAccepted
+                      ? Icons.check_circle_rounded
+                      : isDeclined
+                      ? Icons.cancel_rounded
+                      : Icons.stars_rounded,
+                  label: isAccepted
+                      ? 'Offer accepted'
+                      : isDeclined
+                      ? 'Offer declined'
+                      : 'Offer received',
+                  foregroundColor: statusFg,
+                  backgroundColor: statusBg,
+                ),
+                if (deadlineDate.toString().isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.schedule_rounded,
+                        size: 16,
+                        color: semantics.textSecondary,
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isAccepted ? AppColors.success : (isDeclined ? AppColors.error : AppColors.lightPrimary)).withValues(alpha: 0.3),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          'Accept by ${_formatDate(deadlineDate)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: semantics.textSecondary,
+                          ),
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ],
+                const Divider(height: AppSpacing.xl),
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.cardRadius,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.business_rounded,
+                        color: scheme.primary,
+                        size: 24,
+                      ),
                     ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _companyName,
+                            style: theme.textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _roleTitle,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: semantics.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          const SectionHeader(title: 'Compensation'),
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Total CTC',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: semantics.textSecondary,
+                            ),
+                          ),
+                          if (lpaText.isNotEmpty)
+                            Text(
+                              lpaText,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: semantics.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      formattedCtc,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: semantics.success,
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildSalaryRow(
+                  context,
+                  'Fixed base',
+                  formattedBase,
+                  Icons.attach_money_rounded,
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildSalaryRow(
+                  context,
+                  'Bonus',
+                  formattedBonus,
+                  Icons.card_giftcard_rounded,
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildSalaryRow(
+                  context,
+                  'Equity / ESOPs',
+                  formattedStocks,
+                  Icons.show_chart_rounded,
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildSalaryRow(
+                  context,
+                  'Monthly estimate',
+                  formattedMonthly,
+                  Icons.payments_outlined,
+                  highlight: true,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          const SectionHeader(title: 'Role & terms'),
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            child: Column(
+              children: [
+                _buildInfoRow(
+                  context,
+                  Icons.calendar_today_rounded,
+                  'Joining date',
+                  _formatDate(joiningDate),
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildInfoRow(
+                  context,
+                  Icons.event_busy_rounded,
+                  'Response deadline',
+                  _formatDate(deadlineDate),
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildInfoRow(
+                  context,
+                  Icons.location_on_rounded,
+                  'Location',
+                  location,
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildInfoRow(
+                  context,
+                  Icons.home_work_rounded,
+                  'Work mode',
+                  workMode,
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildInfoRow(
+                  context,
+                  Icons.timelapse_rounded,
+                  'Probation',
+                  probation,
+                ),
+                const Divider(height: AppSpacing.xl),
+                _buildInfoRow(
+                  context,
+                  Icons.assignment_turned_in_rounded,
+                  'Service bond',
+                  bond,
+                ),
+              ],
+            ),
+          ),
+          if (recruiterNote.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xl),
+            const SectionHeader(title: 'Recruiter note'),
+            const SizedBox(height: AppSpacing.md),
+            AppCard(
+              color: scheme.surfaceContainerLow,
+              child: Text(recruiterNote, style: theme.textTheme.bodyMedium),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xl),
+          const SectionHeader(title: 'Offer letter'),
+          const SizedBox(height: AppSpacing.md),
+          if (offerDocUrl.isNotEmpty)
+            AppCard(
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.picture_as_pdf_rounded,
+                    color: scheme.error,
+                    size: 28,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Line 1: Status badge pill on the left
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isAccepted
-                                    ? Icons.check_circle_rounded
-                                    : isDeclined
-                                        ? Icons.cancel_rounded
-                                        : Icons.stars_rounded,
-                                color: Colors.white,
-                                size: 15,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                isAccepted
-                                    ? 'OFFER ACCEPTED'
-                                    : isDeclined
-                                        ? 'OFFER DECLINED'
-                                        : 'OFFICIAL OFFER EXTENDED',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                            ],
-                          ),
+                        Text(
+                          'Offer_letter_${_companyName.replaceAll(' ', '_')}.pdf',
+                          style: theme.textTheme.titleSmall,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 8),
-
-                        // Line 2: Deadline label + date (wrapped with Flexible/Expanded, never overflows)
-                        if (deadlineDate.toString().isNotEmpty) ...[
-                          Tooltip(
-                            message: 'Acceptance Deadline: ${_formatDate(deadlineDate)}',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    behavior: SnackBarBehavior.floating,
-                                    content: Text('Offer Acceptance Deadline: ${_formatDate(deadlineDate)}'),
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.schedule_rounded,
-                                      size: 14,
-                                      color: Colors.white.withValues(alpha: 0.85),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Deadline: ${_formatDate(deadlineDate)}',
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(alpha: 0.95),
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                        Text(
+                          'Official PDF document',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: semantics.textSecondary,
                           ),
-                          const SizedBox(height: 14),
-                        ] else
-                          const SizedBox(height: 12),
-
-                        // Below both: Company Logo, Company Name, and Role Title stacked
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.1),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.business_rounded,
-                                color: AppColors.lightPrimary,
-                                size: 28,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _companyName,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: -0.3,
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    _roleTitle,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.9),
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 18),
-
-                  // 2. COMPENSATION & SALARY BREAKDOWN
-                  _buildSectionHeader('Compensation Structure', Icons.account_balance_wallet_rounded),
-                  const SizedBox(height: 10),
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                        color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                      ),
-                    ),
-                    color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          // Highlight Total CTC
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: AppColors.success.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Total Offered CTC',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.lightTextSecondary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        lpaText.isNotEmpty ? 'Annual Gross ($lpaText)' : 'Annual Gross Package',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          color: AppColors.lightTextSecondary,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Flexible(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerRight,
-                                    child: Text(
-                                      formattedCtc,
-                                      style: const TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.success,
-                                        letterSpacing: -0.5,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Breakdown rows
-                          _buildSalaryRow(
-                            'Fixed Base Salary',
-                            formattedBase,
-                            Icons.attach_money_rounded,
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildSalaryRow(
-                            'Joining / Performance Bonus',
-                            formattedBonus,
-                            Icons.card_giftcard_rounded,
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildSalaryRow(
-                            'Stocks / Equity / ESOPs',
-                            formattedStocks,
-                            Icons.show_chart_rounded,
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildSalaryRow(
-                            'Est. Monthly In-Hand (approx.)',
-                            formattedMonthly,
-                            Icons.payments_outlined,
-                            isDark,
-                            highlight: true,
-                          ),
-                        ],
-                      ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AppButton.primary(
+                    label: 'Open',
+                    expanded: false,
+                    onPressed: () => _openOfferLetter(offerDocUrl),
+                  ),
+                ],
+              ),
+            )
+          else
+            AppCard(
+              color: semantics.warningBg,
+              borderColor: semantics.warning.withValues(alpha: 0.35),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    color: semantics.warning,
+                    size: 20,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'The offer letter PDF is not uploaded yet.',
+                      style: theme.textTheme.bodyMedium,
                     ),
                   ),
-                  const SizedBox(height: 18),
-
-                  // 3. PLACEMENT & LOGISTICS DETAILS
-                  _buildSectionHeader('Role & Joining Logistics', Icons.work_outline_rounded),
-                  const SizedBox(height: 10),
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                        color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                      ),
-                    ),
-                    color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          _buildInfoRow(
-                            Icons.calendar_today_rounded,
-                            'Expected Date of Joining',
-                            _formatDate(joiningDate),
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildInfoRow(
-                            Icons.event_busy_rounded,
-                            'Offer Acceptance Deadline',
-                            _formatDate(deadlineDate),
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildInfoRow(
-                            Icons.location_on_rounded,
-                            'Job Location',
-                            location.toString(),
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildInfoRow(
-                            Icons.home_work_rounded,
-                            'Work Mode',
-                            workMode.toString(),
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildInfoRow(
-                            Icons.timelapse_rounded,
-                            'Probation Period',
-                            probation.toString(),
-                            isDark,
-                          ),
-                          const Divider(height: 18),
-                          _buildInfoRow(
-                            Icons.assignment_turned_in_rounded,
-                            'Service Agreement / Bond',
-                            bond.toString(),
-                            isDark,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-
-                  // 4. RECRUITER WELCOME NOTE (If provided)
-                  if (recruiterNote.isNotEmpty) ...[
-                    _buildSectionHeader('Note from Recruiter', Icons.mail_outline_rounded),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurfaceContainerLow,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(
-                            Icons.format_quote_rounded,
-                            color: AppColors.lightPrimary,
-                            size: 28,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              recruiterNote,
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.4,
-                                fontStyle: FontStyle.italic,
-                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                  ],
-
-                  // 5. OFFICIAL OFFER LETTER DOCUMENT
-                  _buildSectionHeader('Official Documentation', Icons.description_rounded),
-                  const SizedBox(height: 10),
-                  if (offerDocUrl.isNotEmpty)
-                    Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                        ),
-                      ),
-                      color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: AppColors.error.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.picture_as_pdf_rounded,
-                                color: AppColors.error,
-                                size: 26,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Official_Placement_Offer_${_companyName.replaceAll(' ', '_')}.pdf',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    'Verified by Campus Placement Cell',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.lightTextSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            AppScaleOnTap(
-                              enableHaptics: true,
-                              child: ElevatedButton.icon(
-                                onPressed: () => _openOfferLetter(offerDocUrl),
-                                icon: const Icon(Icons.download_rounded, size: 16),
-                                label: const Text('View'),
-                                style: ElevatedButton.styleFrom(
-                                  minimumSize: const Size(76, 44),
-                                  backgroundColor: isDark ? AppColors.darkPrimaryContainer : AppColors.lightPrimary,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  else
-                    // Material 3 Informational Banner (soft neutral amber, not solid black alert)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF2A2415) : const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isDark ? const Color(0xFF4A3E20) : const Color(0xFFFDE68A),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.info_outline_rounded, color: Color(0xFFB45309), size: 18),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Official offer letter PDF document is being prepared by HR and will be uploaded shortly.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E),
-                                height: 1.3,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 24),
-
-                  // 6. ACTION CONTROLS / STATUS STATE
-                  if (widget.isRecruiter) ...[
-                    // Recruiter setup access button
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: _openOfferSetup,
-                        icon: const Icon(Icons.tune_rounded),
-                        label: const Text(
-                          'Edit & Configure Offer Package',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.lightPrimary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ] else if (isAccepted) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.successLightBg,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.success.withValues(alpha: 0.5)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.check_circle_rounded, color: AppColors.success, size: 28),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'You have officially accepted this placement offer. Your recruiter will contact you for onboarding formalities.',
-                              style: TextStyle(
-                                color: AppColors.success,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else if (isDeclined) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.error.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.error.withValues(alpha: 0.5)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.cancel_rounded, color: AppColors.error, size: 28),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'You have declined this placement offer.',
-                              style: TextStyle(
-                                color: AppColors.error,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    // Student action buttons: Accept or Decline
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 1,
-                          child: AppScaleOnTap(
-                            enableHaptics: true,
-                            onTap: _isSubmitting ? null : () {},
-                            child: OutlinedButton(
-                              onPressed: _isSubmitting ? null : _handleDecline,
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                                foregroundColor: AppColors.error,
-                                side: const BorderSide(color: AppColors.error, width: 1.5),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              child: AppLoadingSwitcher(
-                                isLoading: _isDeclining,
-                                spinnerColor: AppColors.error,
-                                child: const Text(
-                                  'Decline',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: AppScaleOnTap(
-                            enableHaptics: true,
-                            onTap: _isSubmitting ? null : () {},
-                            child: ElevatedButton.icon(
-                              onPressed: _isSubmitting ? null : _handleAccept,
-                              icon: _isAccepting
-                                  ? const SizedBox.shrink()
-                                  : const Icon(Icons.check_circle_rounded, size: 20),
-                              label: AppLoadingSwitcher(
-                                isLoading: _isAccepting,
-                                child: const Text(
-                                  'Accept Offer',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                                backgroundColor: AppColors.success,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                elevation: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 32),
                 ],
               ),
             ),
+          const SizedBox(height: AppSpacing.xl),
+          if (widget.isRecruiter)
+            AppButton.primary(
+              label: 'Edit offer',
+              icon: Icons.tune_rounded,
+              onPressed: _openOfferSetup,
+            )
+          else if (isAccepted)
+            AppCard(
+              color: semantics.successBg,
+              borderColor: semantics.success.withValues(alpha: 0.4),
+              child: Row(
+                children: [
+                  Icon(Icons.check_circle_rounded, color: semantics.success),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'You accepted this offer. The recruiter will contact you with next steps.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: semantics.success,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (isDeclined)
+            AppCard(
+              color: semantics.errorBg,
+              borderColor: scheme.error.withValues(alpha: 0.4),
+              child: Row(
+                children: [
+                  Icon(Icons.cancel_rounded, color: scheme.error),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'You declined this offer.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton.secondary(
+                    label: 'Decline',
+                    isLoading: _isDeclining,
+                    foregroundColor: scheme.error,
+                    onPressed: _isSubmitting ? null : _handleDecline,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  flex: 2,
+                  child: AppButton.primary(
+                    label: 'Accept offer',
+                    isLoading: _isAccepting,
+                    backgroundColor: semantics.success,
+                    onPressed: _isSubmitting ? null : _handleAccept,
+                  ),
+                ),
+              ],
+            ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
       ),
     );
   }
 
-  Widget _buildSectionHeader(String title, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: AppColors.lightPrimary),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0.2,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildSalaryRow(
+    BuildContext context,
+    String label,
+    String value,
+    IconData icon, {
+    bool highlight = false,
+  }) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
 
-  Widget _buildSalaryRow(String label, String value, IconData icon, bool isDark, {bool highlight = false}) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Icon(
           icon,
-          size: 16,
-          color: highlight ? AppColors.lightPrimary : AppColors.lightTextSecondary,
+          size: 18,
+          color: highlight
+              ? theme.colorScheme.primary
+              : semantics.textSecondary,
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Text(
             label,
-            style: TextStyle(
-              fontSize: 13,
-              color: highlight
-                  ? (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary)
-                  : AppColors.lightTextSecondary,
-              fontWeight: highlight ? FontWeight.w600 : FontWeight.normal,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: highlight ? null : semantics.textSecondary,
+              fontWeight: highlight ? FontWeight.w600 : null,
             ),
           ),
         ),
-        const SizedBox(width: 10),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: highlight
-                    ? AppColors.lightPrimary
-                    : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
-              ),
-            ),
+        const SizedBox(width: AppSpacing.sm),
+        Text(
+          value,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: highlight ? theme.colorScheme.primary : null,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildInfoRow(IconData icon, String label, String value, bool isDark) {
+  Widget _buildInfoRow(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value,
+  ) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, size: 16, color: AppColors.lightPrimary),
-        ),
-        const SizedBox(width: 10),
+        Icon(icon, size: 18, color: theme.colorScheme.primary),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
-          flex: 4,
           child: Text(
             label,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.lightTextSecondary,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: semantics.textSecondary,
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
-          flex: 5,
           child: Text(
             value.isNotEmpty ? value : 'Not specified',
             textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-            ),
+            style: theme.textTheme.titleSmall,
           ),
         ),
       ],

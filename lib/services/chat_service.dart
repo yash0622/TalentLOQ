@@ -38,22 +38,6 @@ class ChatService {
         }).toList();
 
         if (convs.isNotEmpty) {
-          final hasAiBot = convs.any((c) => c.id == 'ai_bot' || c.partnerName == 'Placement Assistant');
-          if (!hasAiBot) {
-            convs.insert(
-              0,
-              Conversation(
-                id: 'ai_bot',
-                partnerName: 'Placement Assistant',
-                partnerRole: 'Placement Assistant',
-                avatarUrl: '',
-                lastMessage: 'Tell me your target domains, skills, and salary in plain English!',
-                time: 'Always Active',
-                unreadCount: 0,
-                isOnline: true,
-              ),
-            );
-          }
           MockData.conversations.clear();
           MockData.conversations.addAll(convs);
           return convs;
@@ -89,9 +73,8 @@ class ChatService {
   }
 
   static bool _isAiBotTarget(String recipientId, String? conversationId) {
-    return recipientId == 'ai_bot' ||
-        recipientId == 'recruiter_ai_bot' ||
-        (conversationId?.contains('ai_bot') ?? false);
+    return recipientId == 'recruiter_ai_bot' ||
+        (conversationId?.contains('recruiter_ai_bot') ?? false);
   }
 
   static String? _extractErrorDetail(dynamic data) {
@@ -215,17 +198,6 @@ class ChatService {
     return SendMessageResult(userMessage: fallbackMsg);
   }
 
-  /// Get active AI placement agent criteria for student
-  Future<Map<String, dynamic>?> getAiBotCriteria() async {
-    try {
-      final response = await _apiClient.dio.get('/chat/ai-agent/criteria');
-      if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
-      }
-    } catch (_) {}
-    return null;
-  }
-
   /// Delete/clear all messages in a conversation
   Future<bool> clearConversation(String conversationId) async {
     try {
@@ -254,6 +226,29 @@ class ChatService {
       }
     } catch (_) {}
     return [];
+  }
+
+  /// Fetch database-grounded recruiter assistant prompt suggestions.
+  Future<List<String>> getRecruiterAiSuggestions() async {
+    try {
+      final response = await _apiClient.dio.get('/chat/ai/suggestions');
+      if (response.statusCode == 200 && response.data is Map) {
+        final raw = response.data['suggestions'] as List?;
+        if (raw != null) {
+          final parsed = raw
+              .map((e) => e.toString().trim())
+              .where((s) => s.isNotEmpty)
+              .take(4)
+              .toList();
+          if (parsed.isNotEmpty) return parsed;
+        }
+      }
+    } catch (_) {}
+    return const [
+      'Who are you?',
+      'What can you do?',
+      'Show placement statistics',
+    ];
   }
 
   /// Submit thumbs-up / thumbs-down feedback for an AI assistant message.

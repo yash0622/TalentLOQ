@@ -175,4 +175,31 @@ async def test_multi_round_memory_and_benchmarks():
         assert q.expected_concept is not None
 
 
+@pytest.mark.asyncio
+async def test_llm_service_stream_non_blocking_and_active_models(monkeypatch):
+    """Verify unavailable Groq model was removed and generate_stream yields off-thread chunks cleanly."""
+    import asyncio
+    from types import SimpleNamespace
+    from app.services.llm_service import FREE_GROQ_MODELS, llm_service
+
+    assert "llama-3.3-70b-versatile" not in FREE_GROQ_MODELS
+
+    def _fake_stream(*args, **kwargs):
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Hello "))])
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="World"))])
+
+    fake_groq = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=_fake_stream))
+    )
+    monkeypatch.setattr(llm_service, "groq_client", fake_groq)
+
+    chunks = []
+    async for token in llm_service.generate_stream("hi"):
+        await asyncio.sleep(0)
+        chunks.append(token)
+
+    assert "".join(chunks) == "Hello World"
+
+
+
 

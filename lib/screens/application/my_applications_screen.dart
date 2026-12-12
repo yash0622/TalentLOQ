@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../core/motion/app_motion.dart';
-import '../../core/navigation/app_route.dart';
 import '../../controllers/paging_controller.dart';
-import '../../services/drive_service.dart';
+import '../../core/navigation/app_route.dart';
 import '../../services/application_visibility_state.dart';
-import '../../theme/app_colors.dart';
+import '../../services/drive_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/paginated_list_view.dart';
 import '../../widgets/skeleton_widgets.dart';
 import '../jobs/company_detail_screen.dart';
@@ -30,7 +31,8 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
     super.initState();
     ApplicationVisibilityState.instance.addListener(_onApplicationRecorded);
     _pagingController = PagingController<Map<String, dynamic>>(
-      fetchPage: (page, limit) => _driveService.getMyApplicationsPaginated(page: page, limit: limit),
+      fetchPage: (page, limit) =>
+          _driveService.getMyApplicationsPaginated(page: page, limit: limit),
     );
   }
 
@@ -45,224 +47,171 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
     super.dispose();
   }
 
+  String _formatOutcome(String raw) {
+    switch (raw.toLowerCase()) {
+      case 'selected':
+        return 'Selected';
+      case 'rejected':
+        return 'Not selected';
+      case 'offered':
+        return 'Offered';
+      case 'accepted':
+        return 'Accepted';
+      default:
+        return 'In progress';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final semantics = AppSemanticColors.of(context);
 
     final body = RefreshIndicator(
       onRefresh: () => _pagingController.refresh(),
       child: PaginatedListView<Map<String, dynamic>>(
-          controller: _pagingController,
-          itemKey: (item) {
-            final drive = item['drive'] as Map<String, dynamic>? ?? {};
-            return ValueKey(drive['drive_id'] ?? item.hashCode);
-          },
-          skeletonBuilder: (_, _) => const DriveCardSkeleton(),
-          emptyWidget: const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.assignment_turned_in_outlined, size: 54, color: AppColors.lightTextSecondary),
-                  SizedBox(height: 12),
-                  Text(
-                    'No Active Applications',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Browse campus placement drives under Opportunities to apply.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          itemBuilder: (context, item, index) {
-            final drive = Map<String, dynamic>.from(item['drive'] as Map? ?? {});
-            final st = Map<String, dynamic>.from(item['status'] as Map? ?? {});
+        controller: _pagingController,
+        itemKey: (item) {
+          final drive = item['drive'] as Map<String, dynamic>? ?? {};
+          return ValueKey(drive['drive_id'] ?? item.hashCode);
+        },
+        skeletonBuilder: (_, _) => const DriveCardSkeleton(),
+        emptyWidget: const EmptyState(
+          icon: Icons.assignment_turned_in_outlined,
+          message: 'No active applications',
+          subtitle: 'Apply to a placement drive under Drives to track progress here.',
+        ),
+        itemBuilder: (context, item, index) {
+          final drive = Map<String, dynamic>.from(item['drive'] as Map? ?? {});
+          final st = Map<String, dynamic>.from(item['status'] as Map? ?? {});
 
-            final companyName = drive['company_name'] ?? 'Company';
-            final driveTitle = drive['drive_title'] ?? drive['interview_job'] ?? 'Placement Drive';
-            final driveId = (drive['drive_id'] ?? drive['listing_id'] ?? '').toString();
-            final currentRound = st['current_round'] ?? 0;
-            final finalOutcome = (st['final_outcome'] ?? 'in_progress').toString().toLowerCase();
-            final selectionRounds = (drive['selection_process'] as List?) ?? [
-              {'round_number': 1, 'round_name': 'Aptitude Test'},
-              {'round_number': 2, 'round_name': 'Technical Round'},
-              {'round_number': 3, 'round_name': 'HR Round'},
-            ];
+          final companyName = (drive['company_name'] ?? 'Company').toString();
+          final driveTitle =
+              (drive['drive_title'] ?? drive['interview_job'] ?? 'Placement drive')
+                  .toString();
+          final driveId =
+              (drive['drive_id'] ?? drive['listing_id'] ?? '').toString();
+          final currentRound = (st['current_round'] as num?)?.toInt() ?? 0;
+          final finalOutcome =
+              (st['final_outcome'] ?? 'in_progress').toString().toLowerCase();
+          final selectionRounds = (drive['selection_process'] as List?) ??
+              const [
+                {'round_number': 1, 'round_name': 'Aptitude'},
+                {'round_number': 2, 'round_name': 'Technical'},
+                {'round_number': 3, 'round_name': 'HR'},
+              ];
 
-            return RepaintBoundary(
-              child: AppScaleOnTap(
-                enableHaptics: true,
-                pressedScale: 0.98,
-                onTap: driveId.isNotEmpty
-                    ? () {
-                        AppRoute.push(
-                          context,
-                          CompanyDetailScreen(
-                            listingId: driveId,
-                            initialData: drive,
-                          ),
-                        );
-                      }
-                    : null,
-                child: Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                  child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryLightBg,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.business_rounded, color: AppColors.lightPrimary, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                companyName,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                driveTitle,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
+          final isSelected = finalOutcome == 'selected' ||
+              finalOutcome == 'offered' ||
+              finalOutcome == 'accepted';
+          final isRejected = finalOutcome == 'rejected';
+          final badgeFg = isSelected
+              ? semantics.success
+              : (isRejected ? semantics.error : theme.colorScheme.primary);
+          final badgeBg = isSelected
+              ? semantics.successBg
+              : (isRejected
+                  ? semantics.errorBg
+                  : theme.colorScheme.primary.withValues(alpha: 0.12));
 
-                        // Final Outcome Badge
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: finalOutcome == 'selected'
-                                ? AppColors.successLightBg
-                                : finalOutcome == 'rejected'
-                                    ? AppColors.error.withValues(alpha: 0.15)
-                                    : AppColors.primaryLightBg,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            finalOutcome.replaceAll('_', ' ').toUpperCase(),
-                            style: TextStyle(
-                              color: finalOutcome == 'selected'
-                                  ? AppColors.success
-                                  : finalOutcome == 'rejected'
-                                      ? AppColors.error
-                                      : AppColors.lightPrimary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.lightTextSecondary),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Progress Stepper Bar
-                    const Text('Selection Process Rounds:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: List.generate(selectionRounds.length, (i) {
-                          final rName = (selectionRounds[i] as Map)['round_name'] ?? 'Round ${i + 1}';
-                          final isPassedRound = (i + 1) <= currentRound;
-                          final isCurrentRound = (i + 1) == (currentRound + 1) && finalOutcome == 'in_progress';
-
-                          return Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: isPassedRound
-                                      ? AppColors.successLightBg
-                                      : isCurrentRound
-                                          ? AppColors.primaryLightBg
-                                          : (isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: isCurrentRound ? Border.all(color: AppColors.lightPrimary, width: 1.5) : null,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      isPassedRound
-                                          ? Icons.check_circle_rounded
-                                          : isCurrentRound
-                                              ? Icons.play_circle_fill_rounded
-                                              : Icons.radio_button_unchecked_rounded,
-                                      size: 14,
-                                      color: isPassedRound
-                                          ? AppColors.success
-                                          : isCurrentRound
-                                              ? AppColors.lightPrimary
-                                              : AppColors.lightTextSecondary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '${i + 1}. $rName',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: (isPassedRound || isCurrentRound) ? FontWeight.bold : FontWeight.normal,
-                                        color: isPassedRound
-                                            ? AppColors.success
-                                            : isCurrentRound
-                                                ? AppColors.lightPrimary
-                                                : AppColors.lightTextSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (i < selectionRounds.length - 1)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 4),
-                                  child: Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.lightTextSecondary),
-                                ),
-                            ],
-                          );
-                        }),
+          return AppCard(
+            onTap: driveId.isNotEmpty
+                ? () => AppRoute.push(
+                      context,
+                      CompanyDetailScreen(
+                        listingId: driveId,
+                        initialData: drive,
                       ),
+                    )
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
+                      ),
+                      child: Icon(
+                        Icons.business_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            companyName,
+                            style: theme.textTheme.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            driveTitle,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppStatusBadge(
+                      label: _formatOutcome(finalOutcome),
+                      foregroundColor: badgeFg,
+                      backgroundColor: badgeBg,
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: AppSpacing.md),
+                Text('Selection rounds', style: theme.textTheme.labelMedium),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: List.generate(selectionRounds.length, (i) {
+                    final rName =
+                        (selectionRounds[i] as Map)['round_name'] ?? 'Round ${i + 1}';
+                    final isPassedRound = (i + 1) <= currentRound;
+                    final isCurrentRound =
+                        (i + 1) == (currentRound + 1) &&
+                            finalOutcome == 'in_progress';
+
+                    final fg = isPassedRound
+                        ? semantics.success
+                        : (isCurrentRound
+                            ? theme.colorScheme.primary
+                            : semantics.textSecondary);
+                    final bg = isPassedRound
+                        ? semantics.successBg
+                        : (isCurrentRound
+                            ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                            : theme.colorScheme.surfaceContainerLow);
+
+                    return AppStatusBadge(
+                      label: '${i + 1}. $rName',
+                      foregroundColor: fg,
+                      backgroundColor: bg,
+                      icon: isPassedRound
+                          ? Icons.check_circle_rounded
+                          : (isCurrentRound
+                              ? Icons.play_circle_fill_rounded
+                              : Icons.radio_button_unchecked_rounded),
+                    );
+                  }),
+                ),
+              ],
             ),
-            ),
-            );
+          );
         },
       ),
     );
@@ -271,17 +220,16 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
       return body;
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('My Drive Applications'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => _pagingController.refresh(),
-            tooltip: 'Refresh',
-          ),
-        ],
-      ),
+    return AppScreenScaffold(
+      title: 'Applications',
+      useHorizontalPadding: false,
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: () => _pagingController.refresh(),
+          tooltip: 'Refresh',
+        ),
+      ],
       body: body,
     );
   }

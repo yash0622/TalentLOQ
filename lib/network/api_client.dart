@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show HttpClient, Platform, Socket;
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
@@ -19,6 +20,7 @@ class ApiClient {
       BaseOptions(
         baseUrl: _getBaseUrl(),
         connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 15),
         receiveTimeout: const Duration(seconds: 30),
         headers: {
           'Content-Type': 'application/json',
@@ -134,10 +136,21 @@ class ApiClient {
     final reachable = await _findReachableAndroidDebugUrl(exclude: '');
     if (reachable != null) {
       dio.options.baseUrl = reachable;
+      debugPrint('[ApiClient] Using reachable debug host: $reachable');
+    } else {
+      debugPrint(
+        '[ApiClient] No local debug host reachable (${dio.options.baseUrl}). '
+        'For physical devices, run `adb reverse tcp:8000 tcp:8000` or pass '
+        '--dart-define=API_URL=http://<PC_IP>:8000.',
+      );
     }
   }
 
   static const String _devLanUrl = String.fromEnvironment('DEV_LAN_URL');
+  static const String _devTunnelUrl = String.fromEnvironment(
+    'DEV_TUNNEL_URL',
+    defaultValue: 'https://unrecorded-unpretended-loretta.ngrok-free.dev',
+  );
 
   Future<String?> _findReachableAndroidDebugUrl({required String exclude}) async {
     final candidates = <String>[
@@ -146,29 +159,61 @@ class ApiClient {
       'http://10.0.2.2:8000',
     ].where((candidate) => candidate != exclude).toList();
 
-    if (candidates.isEmpty) return null;
+    if (candidates.isNotEmpty) {
+      final results = await Future.wait(
+        candidates.map((candidate) async {
+          final uri = Uri.parse(candidate);
+          try {
+            final socket = await Socket.connect(
+              uri.host,
+              uri.port,
+              timeout: const Duration(milliseconds: 450),
+            );
+            socket.destroy();
+            return candidate;
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
 
-    final results = await Future.wait(
-      candidates.map((candidate) async {
-        final uri = Uri.parse(candidate);
-        try {
-          final socket = await Socket.connect(
-            uri.host,
-            uri.port,
-            timeout: const Duration(milliseconds: 450),
-          );
-          socket.destroy();
-          return candidate;
-        } catch (_) {
-          return null;
-        }
-      }),
-    );
+      for (final reachable in results) {
+        if (reachable != null) return reachable;
+      }
+    }
 
-    for (final reachable in results) {
-      if (reachable != null) return reachable;
+    final tunnel = _devTunnelUrl.trim();
+    if (tunnel.isNotEmpty &&
+        tunnel != exclude &&
+        await _isHealthyBackendUrl(tunnel)) {
+      return tunnel;
     }
     return null;
+  }
+
+  Future<bool> _isHealthyBackendUrl(String baseUrl) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 2)
+      ..badCertificateCallback = CertPinningConfig.validateCertificate;
+    try {
+      final req = await client
+          .getUrl(Uri.parse('$baseUrl/health'))
+          .timeout(const Duration(seconds: 2));
+      req.headers.set('ngrok-skip-browser-warning', 'true');
+      req.headers.set('Accept', 'application/json');
+      final res = await req.close().timeout(const Duration(seconds: 2));
+      if (res.statusCode != 200) return false;
+      final body = await res
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 2));
+      final parsed = jsonDecode(body);
+      return parsed is Map && parsed['status'] == 'healthy';
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   String _getBaseUrl() {

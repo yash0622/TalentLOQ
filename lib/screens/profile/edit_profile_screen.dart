@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
-import '../../theme/app_colors.dart';
-import '../../widgets/skeleton_widgets.dart';
-import '../../services/token_storage_service.dart';
 import '../../network/api_client.dart';
+import '../../services/token_storage_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
+import '../../widgets/skeleton_widgets.dart';
 import 'document_verification_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
@@ -19,11 +21,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final TokenStorageService _tokenStorage = TokenStorageService();
   final _formKey = GlobalKey<FormState>();
 
-  late TextEditingController _nameController;
-  late TextEditingController _emailController;
-  late TextEditingController _universityController;
+  late final TextEditingController _nameController;
+  late final TextEditingController _emailController;
+  late final TextEditingController _universityController;
 
-  // Read-only verified academic fields
   String _education = '';
   double _cgpa = 0.0;
   int _activeBacklogs = 0;
@@ -37,6 +38,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   bool _isLoading = true;
   bool _isSaving = false;
+  String? _loadError;
 
   @override
   void initState() {
@@ -56,28 +58,58 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _loadProfile() async {
+    setState(() => _loadError = null);
     try {
       Map<String, dynamic> remote = {};
+      var remoteFailed = false;
       try {
         final res = await ApiClient.instance.dio.get('/auth/me');
         if (res.statusCode == 200 && res.data is Map) {
           remote = Map<String, dynamic>.from(res.data as Map);
         }
-      } catch (e) {
-        debugPrint('Fetch profile note: $e');
+      } catch (_) {
+        remoteFailed = true;
       }
 
       final profile = await _tokenStorage.getStudentProfile();
 
-      setState(() {
-        _nameController.text = remote['full_name'] ?? profile['full_name'] ?? '';
-        _emailController.text = remote['email'] ?? profile['email'] ?? '';
-        _universityController.text = remote['university'] ?? profile['university'] ?? 'GSFC University';
+      if (remoteFailed &&
+          (profile['email'] ?? '').toString().isEmpty &&
+          (profile['full_name'] ?? '').toString().isEmpty) {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _loadError =
+                'Could not load your profile. Check your connection and try again.';
+          });
+        }
+        return;
+      }
 
-        _education = remote['education'] ?? profile['education'] ?? '';
-        _cgpa = (remote['cgpa'] as num?)?.toDouble() ?? (profile['cgpa'] as num?)?.toDouble() ?? 0.0;
-        _activeBacklogs = (remote['active_backlogs'] as num?)?.toInt() ?? (profile['active_backlogs'] as num?)?.toInt() ?? 0;
-        _closedBacklogs = (remote['closed_backlogs'] as num?)?.toInt() ?? (profile['closed_backlogs'] as num?)?.toInt() ?? 0;
+      if (!mounted) return;
+      setState(() {
+        _nameController.text =
+            (remote['full_name'] ?? profile['full_name'] ?? '').toString();
+        _emailController.text = (remote['email'] ?? profile['email'] ?? '')
+            .toString();
+        _universityController.text =
+            (remote['university'] ?? profile['university'] ?? 'GSFC University')
+                .toString();
+
+        _education = (remote['education'] ?? profile['education'] ?? '')
+            .toString();
+        _cgpa =
+            (remote['cgpa'] as num?)?.toDouble() ??
+            (profile['cgpa'] as num?)?.toDouble() ??
+            0.0;
+        _activeBacklogs =
+            (remote['active_backlogs'] as num?)?.toInt() ??
+            (profile['active_backlogs'] as num?)?.toInt() ??
+            0;
+        _closedBacklogs =
+            (remote['closed_backlogs'] as num?)?.toInt() ??
+            (profile['closed_backlogs'] as num?)?.toInt() ??
+            0;
 
         if (remote['skills'] is List) {
           _skills = List<String>.from(remote['skills'] as List);
@@ -88,14 +120,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         _tenthPercentage = (remote['tenth_percentage'] as num?)?.toDouble();
         _twelfthPercentage = (remote['twelfth_percentage'] as num?)?.toDouble();
         _diplomaCgpa = (remote['diploma_cgpa'] as num?)?.toDouble();
-        _enrollmentNumber = remote['enrollment_number'];
+        _enrollmentNumber = remote['enrollment_number']?.toString();
         _currentSemester = (remote['current_semester'] as num?)?.toInt();
 
         _isLoading = false;
       });
-    } catch (e) {
-      debugPrint('Error loading profile: $e');
-      setState(() => _isLoading = false);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError =
+              'Could not load your profile. Check your connection and try again.';
+        });
+      }
     }
   }
 
@@ -107,8 +144,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final email = _emailController.text.trim();
     final university = _universityController.text.trim();
 
+    final semantics = AppSemanticColors.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+
     try {
-      // Save locally
+      await ApiClient.instance.dio.put(
+        '/auth/me',
+        data: {'full_name': fullName, 'email': email, 'university': university},
+      );
+
       await _tokenStorage.saveStudentProfile(
         email: email,
         fullName: fullName,
@@ -120,32 +164,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         skills: _skills,
       );
 
-      // Save to backend - ONLY Name, Email, University allowed
-      try {
-        await ApiClient.instance.dio.put('/auth/me', data: {
-          'full_name': fullName,
-          'email': email,
-          'university': university,
-        });
-      } catch (e) {
-        debugPrint('PUT /auth/me update note: $e');
-      }
-
       if (mounted) {
         setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✓ Profile updated successfully!'),
-            backgroundColor: AppColors.success,
+          SnackBar(
+            content: const Text('Profile updated.'),
+            backgroundColor: semantics.success,
           ),
         );
         Navigator.pop(context, true);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving profile: $e'), backgroundColor: AppColors.error),
+          SnackBar(
+            content: const Text(
+              'Could not save changes. Check your connection and try again.',
+            ),
+            backgroundColor: errorColor,
+          ),
         );
       }
     }
@@ -154,342 +192,304 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
-    return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
-      appBar: AppBar(
-        title: const Text('Edit Profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        elevation: 0,
-        backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        actions: _isLoading
-            ? null
-            : [
-                TextButton.icon(
-                  onPressed: _isSaving
-                      ? null
-                      : () {
-                          HapticFeedback.lightImpact();
-                          _saveProfile();
-                        },
-                  icon: AppLoadingSwitcher(
-                    isLoading: _isSaving,
-                    spinnerSize: 14,
-                    spinnerColor: AppColors.lightPrimary,
-                    child: const Icon(Icons.check_rounded, size: 20),
-                  ),
-                  label: const Text('Save', style: TextStyle(fontWeight: FontWeight.bold)),
+    return AppScreenScaffold(
+      title: 'Edit profile',
+      useHorizontalPadding: false,
+      actions: (_isLoading || _loadError != null)
+          ? null
+          : [
+              TextButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () {
+                        HapticFeedback.lightImpact();
+                        _saveProfile();
+                      },
+                icon: AppLoadingSwitcher(
+                  isLoading: _isSaving,
+                  spinnerSize: 16,
+                  spinnerColor: scheme.primary,
+                  child: const Icon(Icons.check_rounded, size: 20),
                 ),
-                const SizedBox(width: 8),
-              ],
-      ),
-      body: SafeArea(
-        child: AppAnimatedSwitcher(
-          duration: AppMotion.normal,
-          child: _isLoading
-              ? const ProfileSkeleton(key: ValueKey('loading'))
-              : Form(
-                  key: _formKey,
-                  child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Avatar & University Badge
-              Center(
-                child: Column(
+                label: const Text('Save'),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+            ],
+      body: AppAnimatedSwitcher(
+        duration: AppMotion.normal,
+        child: _isLoading
+            ? const ProfileSkeleton(key: ValueKey('loading'))
+            : _loadError != null
+            ? ErrorState(
+                key: const ValueKey('error'),
+                message: _loadError!,
+                onRetry: () {
+                  setState(() => _isLoading = true);
+                  _loadProfile();
+                },
+              )
+            : Form(
+                key: _formKey,
+                child: ListView(
+                  padding: AppSpacing.screen(context),
                   children: [
-                    CircleAvatar(
-                      radius: 40,
-                      backgroundColor: AppColors.primaryLightBg,
-                      child: Text(
-                        _nameController.text.isNotEmpty ? _nameController.text[0].toUpperCase() : 'S',
-                        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppColors.lightPrimary),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLightBg,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    Center(
+                      child: Column(
                         children: [
-                          const Icon(Icons.verified_rounded, size: 14, color: AppColors.lightPrimary),
-                          const SizedBox(width: 4),
-                          Text(
-                            _universityController.text.isNotEmpty ? _universityController.text : 'GSFC University',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.lightPrimary),
+                          CircleAvatar(
+                            radius: 36,
+                            backgroundColor: scheme.primaryContainer,
+                            child: Text(
+                              _nameController.text.isNotEmpty
+                                  ? _nameController.text[0].toUpperCase()
+                                  : 'S',
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          AppStatusBadge(
+                            icon: Icons.verified_rounded,
+                            label: _universityController.text.isNotEmpty
+                                ? _universityController.text
+                                : 'GSFC University',
+                            foregroundColor: scheme.primary,
+                            backgroundColor: scheme.primaryContainer,
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 1. Manually Editable Fields Card
-              _buildSectionCard(
-                isDark: isDark,
-                title: 'Personal Information (Editable)',
-                icon: Icons.person_outline_rounded,
-                children: [
-                  TextFormField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Full Name',
-                      prefixIcon: Icon(Icons.badge_outlined),
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter your full name' : null,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _emailController,
-                    decoration: const InputDecoration(
-                      labelText: 'Registered Email ID',
-                      prefixIcon: Icon(Icons.email_outlined),
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || !v.contains('@')) ? 'Please enter a valid email' : null,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _universityController,
-                    decoration: const InputDecoration(
-                      labelText: 'University Name',
-                      prefixIcon: Icon(Icons.account_balance_rounded),
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter university name' : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-
-              // 2. Verified Academic Information Card (Read-Only)
-              _buildSectionCard(
-                isDark: isDark,
-                title: 'Academic Credentials',
-                icon: Icons.lock_rounded,
-                
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurfaceContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline_rounded, size: 16, color: AppColors.lightPrimary),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Academic fields are automatically extracted from your official marksheets. Students cannot manually edit these fields.',
-                            style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary, height: 1.3),
+                    const SizedBox(height: AppSpacing.xl),
+                    const SectionHeader(title: 'Personal information'),
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      child: Column(
+                        children: [
+                          AppTextField(
+                            controller: _nameController,
+                            label: 'Full name',
+                            prefixIcon: Icons.badge_outlined,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Enter your full name'
+                                : null,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: AppSpacing.md),
+                          AppTextField(
+                            controller: _emailController,
+                            label: 'Email',
+                            prefixIcon: Icons.email_outlined,
+                            keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
+                            validator: (v) => (v == null || !v.contains('@'))
+                                ? 'Enter a valid email'
+                                : null,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          AppTextField(
+                            controller: _universityController,
+                            label: 'University',
+                            prefixIcon: Icons.account_balance_rounded,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.done,
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Enter your university name'
+                                : null,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Metrics Grid
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildMetricTile(
-                          isDark: isDark,
-                          label: 'Cumulative CGPA',
-                          value: _cgpa > 0 ? '$_cgpa / 10.0' : 'Not Verified',
-                          isVerified: _cgpa > 0,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _buildMetricTile(
-                          isDark: isDark,
-                          label: 'Active Backlogs',
-                          value: '$_activeBacklogs Active',
-                          isVerified: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildMetricTile(
-                          isDark: isDark,
-                          label: '10th Percentage',
-                          value: _tenthPercentage != null ? '$_tenthPercentage%' : 'Pending',
-                          isVerified: _tenthPercentage != null,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _buildMetricTile(
-                          isDark: isDark,
-                          label: '12th / Diploma',
-                          value: _twelfthPercentage != null
-                              ? '$_twelfthPercentage%'
-                              : (_diplomaCgpa != null ? '$_diplomaCgpa CGPA' : 'Pending'),
-                          isVerified: _twelfthPercentage != null || _diplomaCgpa != null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Degree & Enrollment
-                  if (_education.isNotEmpty || _enrollmentNumber != null) ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: AppSpacing.xl),
+                    const SectionHeader(title: 'Academic details'),
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Academic fields come from verified documents and cannot be edited manually.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: semantics.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Row(
                             children: [
-                              const Text('Degree & Branch', style: TextStyle(fontSize: 11, color: AppColors.lightTextSecondary)),
-                              const SizedBox(height: 2),
-                              Text(
-                                _education.isNotEmpty
-                                    ? (_currentSemester != null ? '$_education (Sem $_currentSemester)' : _education)
-                                    : 'B.Tech CSE',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              Expanded(
+                                child: _buildMetricTile(
+                                  context: context,
+                                  label: 'CGPA',
+                                  value: _cgpa > 0
+                                      ? '$_cgpa / 10.0'
+                                      : 'Pending',
+                                  isVerified: _cgpa > 0,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: _buildMetricTile(
+                                  context: context,
+                                  label: 'Backlogs',
+                                  value: '$_activeBacklogs active',
+                                  isVerified: true,
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        if (_enrollmentNumber != null)
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                          const SizedBox(height: AppSpacing.sm),
+                          Row(
                             children: [
-                              const Text('Enrollment No', style: TextStyle(fontSize: 11, color: AppColors.lightTextSecondary)),
-                              const SizedBox(height: 2),
-                              Text(_enrollmentNumber!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              Expanded(
+                                child: _buildMetricTile(
+                                  context: context,
+                                  label: 'Class 10th',
+                                  value: _tenthPercentage != null
+                                      ? '$_tenthPercentage%'
+                                      : 'Pending',
+                                  isVerified: _tenthPercentage != null,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: _buildMetricTile(
+                                  context: context,
+                                  label: '12th / Diploma',
+                                  value: _twelfthPercentage != null
+                                      ? '$_twelfthPercentage%'
+                                      : (_diplomaCgpa != null
+                                            ? '$_diplomaCgpa CGPA'
+                                            : 'Pending'),
+                                  isVerified:
+                                      _twelfthPercentage != null ||
+                                      _diplomaCgpa != null,
+                                ),
+                              ),
                             ],
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-
-                  // Verified Skills Chips
-                  const Text('Verified Technical Skills', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  if (_skills.isNotEmpty)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: _skills.map((s) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryLightBg,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: AppColors.lightPrimary.withValues(alpha: 0.3)),
+                          if (_education.isNotEmpty ||
+                              _enrollmentNumber != null) ...[
+                            const Divider(height: AppSpacing.xl),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Degree',
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: semantics.textSecondary,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _education.isNotEmpty
+                                            ? (_currentSemester != null
+                                                  ? '$_education (Sem $_currentSemester)'
+                                                  : _education)
+                                            : 'Not specified',
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_enrollmentNumber != null) ...[
+                                  const SizedBox(width: AppSpacing.md),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        'Enrollment no.',
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: semantics.textSecondary,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _enrollmentNumber!,
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                          const Divider(height: AppSpacing.xl),
+                          Text('Skills', style: theme.textTheme.titleSmall),
+                          const SizedBox(height: AppSpacing.sm),
+                          if (_skills.isNotEmpty)
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.sm,
+                              children: _skills
+                                  .map(
+                                    (s) => AppStatusBadge(
+                                      icon: Icons.check_circle_rounded,
+                                      label: s,
+                                      foregroundColor: scheme.primary,
+                                      backgroundColor: scheme.primaryContainer,
+                                    ),
+                                  )
+                                  .toList(),
+                            )
+                          else
+                            Text(
+                              'No skills extracted from your resume yet.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: semantics.textSecondary,
+                              ),
+                            ),
+                          const SizedBox(height: AppSpacing.lg),
+                          AppButton.primary(
+                            label: 'Manage documents',
+                            icon: Icons.document_scanner_rounded,
+                            onPressed: () async {
+                              await AppRoute.push(
+                                context,
+                                const DocumentVerificationScreen(),
+                              );
+                              _loadProfile();
+                            },
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.check_circle_rounded, size: 12, color: AppColors.success),
-                              const SizedBox(width: 4),
-                              Text(s, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.lightPrimary)),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    )
-                  else
-                    const Text('No skills extracted from resume yet.', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.lightTextSecondary)),
-                  const SizedBox(height: 16),
-
-                  // Open Document Verification Center Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () async {
-                        await AppRoute.push(context, const DocumentVerificationScreen());
-                        _loadProfile();
-                      },
-                      icon: const Icon(Icons.document_scanner_rounded, size: 18),
-                      label: const Text('Open Document Verification Center', style: TextStyle(fontWeight: FontWeight.bold)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.lightPrimary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ],
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: AppSpacing.xl),
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
-        ),
       ),
     );
   }
 
   Widget _buildMetricTile({
-    required bool isDark,
+    required BuildContext context,
     required String label,
     required String value,
     required bool isVerified,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isVerified ? AppColors.success.withValues(alpha: 0.3) : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(label, style: const TextStyle(fontSize: 11, color: AppColors.lightTextSecondary)),
-              const Spacer(),
-              if (isVerified)
-                const Icon(Icons.check_circle_rounded, size: 12, color: AppColors.success),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: isVerified ? AppColors.success : (isDark ? Colors.white : Colors.black87),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
-  Widget _buildSectionCard({
-    required bool isDark,
-    required String title,
-    required IconData icon,
-    Widget? headerBadge,
-    required List<Widget> children,
-  }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        borderRadius: BorderRadius.circular(14),
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
         border: Border.all(
-          color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+          color: isVerified
+              ? semantics.success.withValues(alpha: 0.35)
+              : scheme.outlineVariant,
         ),
       ),
       child: Column(
@@ -497,19 +497,33 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         children: [
           Row(
             children: [
-              Icon(icon, color: AppColors.lightPrimary, size: 20),
-              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  label,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: semantics.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              ?headerBadge,
+              if (isVerified)
+                Icon(
+                  Icons.check_circle_rounded,
+                  size: 14,
+                  color: semantics.success,
+                ),
             ],
           ),
-          const SizedBox(height: 14),
-          ...children,
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            value,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: isVerified ? semantics.success : null,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );

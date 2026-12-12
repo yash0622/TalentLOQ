@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../core/motion/app_motion.dart';
 import '../../services/notification_inbox_service.dart';
 import '../../services/notification_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/skeleton_widgets.dart';
 
 class NotificationInboxScreen extends StatefulWidget {
@@ -21,6 +23,7 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   bool _isLoadingMore = false;
   bool _hasMore = false;
   String? _nextCursor;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -37,7 +40,8 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200 &&
+    if (_scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 200 &&
         !_isLoadingMore &&
         _hasMore) {
       _fetchMore();
@@ -47,36 +51,44 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
   Future<void> _fetchInitial() async {
     setState(() {
       _isLoading = true;
+      _errorMessage = null;
     });
 
-    final res = await _inboxService.getNotifications(limit: 20);
-
-    if (mounted) {
-      setState(() {
-        _items = res.items;
-        _nextCursor = res.nextCursor;
-        _hasMore = res.hasMore;
-        _isLoading = false;
-      });
+    try {
+      final res = await _inboxService.getNotifications(limit: 20);
+      if (mounted) {
+        setState(() {
+          _items = res.items;
+          _nextCursor = res.nextCursor;
+          _hasMore = res.hasMore;
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Couldn\'t load notifications. Check your connection and try again.';
+        });
+      }
     }
   }
 
   Future<void> _fetchMore() async {
     if (_nextCursor == null || _isLoadingMore) return;
-
-    setState(() {
-      _isLoadingMore = true;
-    });
-
-    final res = await _inboxService.getNotifications(cursor: _nextCursor, limit: 20);
-
-    if (mounted) {
-      setState(() {
-        _items.addAll(res.items);
-        _nextCursor = res.nextCursor;
-        _hasMore = res.hasMore;
-        _isLoadingMore = false;
-      });
+    setState(() => _isLoadingMore = true);
+    try {
+      final res = await _inboxService.getNotifications(cursor: _nextCursor, limit: 20);
+      if (mounted) {
+        setState(() {
+          _items.addAll(res.items);
+          _nextCursor = res.nextCursor;
+          _hasMore = res.hasMore;
+          _isLoadingMore = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingMore = false);
     }
   }
 
@@ -101,8 +113,6 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
         });
       }
     }
-
-    // Trigger deep-linking if item has data payload
     NotificationService.instance.handleDeepLink(item.data);
   }
 
@@ -128,20 +138,19 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     }
   }
 
-  Color _getTypeColor(String type) {
+  Color _getTypeColor(BuildContext context, String type) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     switch (type.toLowerCase()) {
       case 'offer':
       case 'offer_recorded':
-        return Colors.green;
-      case 'round_outcome':
-      case 'applicant_shortlisted':
-        return AppColors.lightPrimary;
+        return semantics.success;
       case 'deadline_reminder':
-        return Colors.amber.shade800;
+        return semantics.warning;
       case 'chat_message':
-        return Colors.purple;
+        return semantics.info;
       default:
-        return AppColors.lightPrimary;
+        return theme.colorScheme.primary;
     }
   }
 
@@ -159,130 +168,125 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
     final theme = Theme.of(context);
     final hasUnread = _items.any((i) => !i.read);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-        actions: [
-          if (hasUnread)
-            TextButton.icon(
-              onPressed: _markAllRead,
-              icon: const Icon(Icons.done_all_rounded, size: 18),
-              label: const Text('Mark all read', style: TextStyle(fontSize: 12)),
-            ),
-        ],
-      ),
+    return AppScreenScaffold(
+      title: 'Notifications',
+      useHorizontalPadding: false,
+      actions: [
+        if (hasUnread)
+          TextButton.icon(
+            onPressed: _markAllRead,
+            icon: const Icon(Icons.done_all_rounded, size: 18),
+            label: const Text('Mark all read'),
+          ),
+      ],
       body: AppAnimatedSwitcher(
         duration: AppMotion.normal,
         child: _isLoading
             ? ListView.separated(
                 key: const ValueKey('loading'),
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: 6,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
                 itemBuilder: (_, _) => const ApplicantRowSkeleton(),
               )
-            : _items.isEmpty
-                ? AppFadeSlideIn(
-                    key: const ValueKey('empty'),
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.notifications_off_outlined, size: 64, color: theme.disabledColor),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No notifications yet',
-                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Updates about placement drives and rounds will appear here.',
-                            style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
+            : _errorMessage != null && _items.isEmpty
+                ? KeyedSubtree(
+                    key: const ValueKey('error'),
+                    child: ErrorState(
+                      message: _errorMessage!,
+                      onRetry: _fetchInitial,
                     ),
                   )
-                : RefreshIndicator(
-                    key: const ValueKey('list'),
-                    onRefresh: _fetchInitial,
-                    child: ListView.separated(
-                      controller: _scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _items.length + (_isLoadingMore ? 1 : 0),
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        if (index == _items.length) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 12),
-                            child: ApplicantRowSkeleton(),
-                          );
-                        }
-
-                        final item = _items[index];
-                        final icon = _getTypeIcon(item.type);
-                        final color = _getTypeColor(item.type);
-
-                        return RepaintBoundary(
-                          child: AppScaleOnTap(
-                            enableHaptics: true,
-                            pressedScale: 0.98,
-                            onTap: () => _onItemTapped(item),
-                            child: ListTile(
-                              onTap: () => _onItemTapped(item),
-                              tileColor: item.read ? null : theme.colorScheme.primary.withValues(alpha: 0.04),
-                          leading: CircleAvatar(
-                            backgroundColor: color.withValues(alpha: 0.12),
-                            foregroundColor: color,
-                            radius: 20,
-                            child: Icon(icon, size: 20),
-                        ),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                item.title,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: item.read ? FontWeight.w500 : FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _formatTime(item.createdAt),
-                              style: theme.textTheme.labelSmall?.copyWith(color: theme.hintColor),
+                : _items.isEmpty
+                    ? RefreshIndicator(
+                        key: const ValueKey('empty'),
+                        onRefresh: _fetchInitial,
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 80),
+                            EmptyState(
+                              icon: Icons.notifications_off_outlined,
+                              message: 'No notifications yet',
+                              subtitle: 'Updates on drives and interviews appear here.',
                             ),
                           ],
                         ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            item.body,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: item.read ? theme.hintColor : theme.textTheme.bodySmall?.color,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                      )
+                    : RefreshIndicator(
+                        key: const ValueKey('list'),
+                        onRefresh: _fetchInitial,
+                        child: ListView.separated(
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                          itemCount: _items.length + (_isLoadingMore ? 1 : 0),
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            if (index == _items.length) {
+                              return const Padding(
+                                padding: EdgeInsets.all(AppSpacing.md),
+                                child: ApplicantRowSkeleton(),
+                              );
+                            }
+
+                            final item = _items[index];
+                            final icon = _getTypeIcon(item.type);
+                            final color = _getTypeColor(context, item.type);
+
+                            return ListTile(
+                              onTap: () => _onItemTapped(item),
+                              tileColor: item.read
+                                  ? null
+                                  : theme.colorScheme.primary.withValues(alpha: 0.04),
+                              leading: CircleAvatar(
+                                backgroundColor: color.withValues(alpha: 0.12),
+                                foregroundColor: color,
+                                radius: 20,
+                                child: Icon(icon, size: 20),
+                              ),
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.title,
+                                      style: theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight:
+                                            item.read ? FontWeight.w500 : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Text(
+                                    _formatTime(item.createdAt),
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                ],
+                              ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                                child: Text(
+                                  item.body,
+                                  style: theme.textTheme.bodySmall,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                               trailing: item.read
                                   ? null
                                   : Container(
-                                      width: 8,
-                                      height: 8,
+                                      width: AppSpacing.sm,
+                                      height: AppSpacing.sm,
                                       decoration: BoxDecoration(
                                         color: theme.colorScheme.primary,
                                         shape: BoxShape.circle,
                                       ),
                                     ),
-                            ),
-                          ),
-                        );
-                      },
-                  ),
-                ),
+                            );
+                          },
+                        ),
+                      ),
       ),
     );
   }

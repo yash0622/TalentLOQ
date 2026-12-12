@@ -1,15 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../controllers/paging_controller.dart';
 import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
-import '../../controllers/paging_controller.dart';
+import '../../services/application_visibility_state.dart';
 import '../../services/drive_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/paginated_list_view.dart';
 import '../../widgets/skeleton_widgets.dart';
 import 'company_detail_screen.dart';
-
-import '../../services/application_visibility_state.dart';
 
 class OpportunitiesScreen extends StatefulWidget {
   final double? studentCgpa;
@@ -31,7 +32,8 @@ class OpportunitiesScreen extends StatefulWidget {
   State<OpportunitiesScreen> createState() => _OpportunitiesScreenState();
 }
 
-class _OpportunitiesScreenState extends State<OpportunitiesScreen> with AutomaticKeepAliveClientMixin {
+class _OpportunitiesScreenState extends State<OpportunitiesScreen>
+    with AutomaticKeepAliveClientMixin {
   final DriveService _driveService = DriveService();
   final TextEditingController _searchController = TextEditingController();
   late final PagingController<Map<String, dynamic>> _pagingController;
@@ -50,14 +52,16 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
     ApplicationVisibilityState.instance.addListener(_onApplicationRecorded);
     _initPagingController();
     _searchController.addListener(_onSearchChanged);
-    // Prefetch student's existing applications into visibility cache
     _driveService.getMyApplicationsPaginated(page: 1, limit: 100);
   }
 
   void _initPagingController() {
     _pagingController = PagingController<Map<String, dynamic>>(
       fetchPage: (page, limit) => _filterMode == 'matched'
-          ? _driveService.getRecommendedDrivesPaginated(page: page, limit: limit)
+          ? _driveService.getRecommendedDrivesPaginated(
+              page: page,
+              limit: limit,
+            )
           : _driveService.getPublishedDrivesPaginated(page: page, limit: limit),
     );
   }
@@ -101,6 +105,18 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
     });
   }
 
+  bool _matchesSearch(Map<String, dynamic> item) {
+    if (_searchQuery.isEmpty) return true;
+    final name = (item['company_name'] ?? '').toString().toLowerCase();
+    final title = (item['drive_title'] ?? item['interview_job'] ?? '')
+        .toString()
+        .toLowerCase();
+    final desc = (item['description'] ?? '').toString().toLowerCase();
+    return name.contains(_searchQuery) ||
+        title.contains(_searchQuery) ||
+        desc.contains(_searchQuery);
+  }
+
   Future<void> _openDetail(Map<String, dynamic> item) async {
     await AppRoute.push(
       context,
@@ -121,24 +137,34 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final hPad = AppSpacing.horizontal(context);
 
     final body = RefreshIndicator(
       onRefresh: () => _pagingController.refresh(),
       child: Column(
-          children: [
-            // Search Input Header
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextField(
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              hPad,
+              AppSpacing.lg,
+              hPad,
+              AppSpacing.sm,
+            ),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchController,
+              builder: (_, val, _) => TextField(
                 controller: _searchController,
+                textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: _filterMode == 'matched'
-                      ? 'Search matched opportunities...'
-                      : 'Search by company, role, or qualification...',
+                      ? 'Search matched drives'
+                      : 'Search by company, role, or skill',
                   prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _searchController.text.isNotEmpty
+                  suffixIcon: val.text.isNotEmpty
                       ? IconButton(
+                          tooltip: 'Clear search',
                           icon: const Icon(Icons.clear_rounded),
                           onPressed: () {
                             _searchController.clear();
@@ -149,270 +175,232 @@ class _OpportunitiesScreenState extends State<OpportunitiesScreen> with Automati
                 ),
               ),
             ),
+          ),
+          Expanded(
+            child: AnimatedBuilder(
+              animation: _pagingController,
+              builder: (context, _) {
+                final loadedItems = _pagingController.items;
+                final noLocalMatch =
+                    _searchQuery.isNotEmpty &&
+                    !_pagingController.isLoading &&
+                    loadedItems.isNotEmpty &&
+                    !loadedItems.any(_matchesSearch);
 
-            // Paginated Drives List View
-            Expanded(
-              child: PaginatedListView<Map<String, dynamic>>(
-                controller: _pagingController,
-                itemKey: (item) => ValueKey(item['drive_id'] ?? item['listing_id'] ?? item.hashCode),
-                skeletonBuilder: (_, _) => const DriveCardSkeleton(),
-                emptyWidget: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.campaign_outlined, size: 54, color: AppColors.lightTextSecondary),
-                        const SizedBox(height: 12),
-                        Text(
-                          _filterMode == 'matched'
-                              ? 'No Matching Drives Yet'
-                              : 'No Placement Drives Found',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _filterMode == 'matched'
-                              ? 'Make sure your resume is uploaded with your skills to discover drives tailored to you.'
-                              : 'Check back soon! Placement officers will publish active hiring drives shortly.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                        ),
-                      ],
-                    ),
+                if (noLocalMatch) {
+                  return EmptyState(
+                    icon: Icons.search_off_rounded,
+                    message: 'No matching drives',
+                    subtitle: 'Try a different company, role, or skill.',
+                    actionLabel: 'Clear search',
+                    onAction: () {
+                      _searchController.clear();
+                      _onSearchChanged();
+                    },
+                  );
+                }
+
+                return PaginatedListView<Map<String, dynamic>>(
+                  controller: _pagingController,
+                  itemKey: (item) => ValueKey(
+                    item['drive_id'] ?? item['listing_id'] ?? item.hashCode,
                   ),
-                ),
-                itemBuilder: (context, item, index) {
-                  if (_searchQuery.isNotEmpty) {
-                    final name = (item['company_name'] ?? '').toString().toLowerCase();
-                    final title = (item['drive_title'] ?? item['interview_job'] ?? '').toString().toLowerCase();
-                    final desc = (item['description'] ?? '').toString().toLowerCase();
-                    if (!name.contains(_searchQuery) && !title.contains(_searchQuery) && !desc.contains(_searchQuery)) {
+                  skeletonBuilder: (_, _) => const DriveCardSkeleton(),
+                  emptyWidget: EmptyState(
+                    icon: Icons.campaign_outlined,
+                    message: _filterMode == 'matched'
+                        ? 'No matched drives yet'
+                        : 'No placement drives yet',
+                    subtitle: _filterMode == 'matched'
+                        ? 'Upload your resume with skills to see drives tailored to your profile.'
+                        : 'Active placement drives will appear here when published.',
+                  ),
+                  itemBuilder: (context, item, index) {
+                    if (!_matchesSearch(item)) {
                       return const SizedBox.shrink();
                     }
-                  }
 
-                  final companyName = item['company_name'] ?? 'Company Name';
-                  final driveTitle = item['drive_title'] ?? item['interview_job'] ?? 'Placement Drive';
-                  final empType = (item['employment_type'] ?? 'full_time').toString().replaceAll('_', ' ').toUpperCase();
-                  final ctcMin = item['ctc_min'] ?? 6.0;
-                  final ctcMax = item['ctc_max'] ?? 12.0;
-                  final isEligible = item['is_eligible'] ?? true;
-                  final snippet = item['description'] ?? '';
+                    final companyName = (item['company_name'] ?? 'Company')
+                        .toString();
+                    final driveTitle =
+                        (item['drive_title'] ??
+                                item['interview_job'] ??
+                                'Placement role')
+                            .toString();
+                    final empType = (item['employment_type'] ?? 'Full-time')
+                        .toString()
+                        .replaceAll('_', ' ')
+                        .trim();
+                    final ctcMin = item['ctc_min'] ?? 6.0;
+                    final ctcMax = item['ctc_max'] ?? 12.0;
+                    final isEligible = item['is_eligible'] ?? true;
+                    final snippet = (item['description'] ?? '').toString();
+                    final heroId =
+                        (item['listing_id'] ?? item['drive_id'] ?? companyName)
+                            .toString();
 
-                  return RepaintBoundary(
-                    child: AppScaleOnTap(
-                      enableHaptics: true,
-                      pressedScale: 0.98,
-                      onTap: () => _openDetail(item),
-                      child: Card(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(
-                            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  HeroMode(
-                                    enabled: !AppMotion.reduceMotion(context),
-                                    child: Hero(
-                                      tag: 'drive-logo-${(item['listing_id'] ?? item['drive_id'] ?? companyName).toString()}',
-                                      child: Container(
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.primaryLightBg,
-                                          borderRadius: BorderRadius.circular(12),
+                    return RepaintBoundary(
+                      child: AppCard(
+                        onTap: () => _openDetail(item),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                HeroMode(
+                                  enabled: !AppMotion.reduceMotion(context),
+                                  child: Hero(
+                                    tag: 'drive-logo-$heroId',
+                                    child: Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: scheme.surfaceContainerHighest,
+                                        borderRadius: BorderRadius.circular(
+                                          AppSpacing.cardRadius,
                                         ),
-                                        child: const Icon(
-                                          Icons.business_rounded,
-                                          color: AppColors.lightPrimary,
-                                          size: 22,
-                                        ),
+                                      ),
+                                      child: Icon(
+                                        Icons.business_rounded,
+                                        color: scheme.primary,
+                                        size: 22,
                                       ),
                                     ),
                                   ),
-                                const SizedBox(width: 12),
+                                ),
+                                const SizedBox(width: AppSpacing.md),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         companyName,
-                                        style: theme.textTheme.titleMedium?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 16,
-                                        ),
+                                        style: theme.textTheme.titleMedium,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
                                         driveTitle,
-                                        style: theme.textTheme.bodyMedium?.copyWith(
-                                          color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(color: scheme.primary),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-
-                                // Is Eligible Badge
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: isEligible
-                                        ? AppColors.successLightBg
-                                        : AppColors.warning.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
+                                const SizedBox(width: AppSpacing.sm),
+                                AppStatusBadge(
+                                  label: isEligible
+                                      ? 'Eligible'
+                                      : 'Not eligible',
+                                  foregroundColor: isEligible
+                                      ? semantics.success
+                                      : semantics.warning,
+                                  backgroundColor: isEligible
+                                      ? semantics.successBg
+                                      : semantics.warningBg,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.school_rounded,
+                                  size: 16,
+                                  color: scheme.primary,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Expanded(
                                   child: Text(
-                                    isEligible ? 'Eligible' : 'Not Eligible',
-                                    style: TextStyle(
-                                      color: isEligible ? AppColors.success : AppColors.warning,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 10,
+                                    'Min CGPA ${item['min_cgpa'] ?? item['cgpa_criteria'] ?? 6.0} • ${(item['eligible_courses'] as List?)?.join(', ') ?? 'All courses'}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: semantics.textSecondary,
                                     ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-
-                            // Eligibility Details Summary Pill
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.school_rounded, size: 14, color: AppColors.lightPrimary),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      'Min CGPA: ${item['min_cgpa'] ?? item['cgpa_criteria'] ?? 6.0} • Eligible: ${(item['eligible_courses'] as List?)?.join(', ') ?? 'All Courses'}',
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            // Skill Overlap Summary Badge (if present)
-                            if (item['match_summary'] != null && item['match_summary'].toString().isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: AppColors.success.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.auto_awesome_rounded, size: 14, color: AppColors.success),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        item['match_summary'].toString(),
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppColors.success,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            if (item['match_summary'] != null &&
+                                item['match_summary']
+                                    .toString()
+                                    .isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              AppStatusBadge(
+                                icon: Icons.auto_awesome_rounded,
+                                label: item['match_summary'].toString(),
+                                foregroundColor: semantics.success,
+                                backgroundColor: semantics.successBg,
                               ),
                             ],
-                            const SizedBox(height: 10),
-
-                            // Description Snippet
-                            Text(
-                              snippet.toString(),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                fontSize: 13,
+                            if (snippet.isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              Text(
+                                snippet,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: semantics.textSecondary,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 12),
-
-                            // CTC & Employment Type Pills
+                            ],
+                            const SizedBox(height: AppSpacing.md),
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'CTC: ₹${(ctcMin is num && ctcMin % 1 == 0) ? ctcMin.toInt() : ctcMin} - ₹${(ctcMax is num && ctcMax % 1 == 0) ? ctcMax.toInt() : ctcMax} LPA • $empType',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.lightTextSecondary,
+                                    '₹${(ctcMin is num && ctcMin % 1 == 0) ? ctcMin.toInt() : ctcMin} - ₹${(ctcMax is num && ctcMax % 1 == 0) ? ctcMax.toInt() : ctcMax} LPA • $empType',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: semantics.textSecondary,
                                     ),
-                                    overflow: TextOverflow.ellipsis,
                                     maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      'View Details',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.lightPrimary,
-                                      ),
-                                    ),
-                                    SizedBox(width: 2),
-                                    Icon(Icons.arrow_forward_rounded, size: 14, color: AppColors.lightPrimary),
-                                  ],
+                                const SizedBox(width: AppSpacing.sm),
+                                Text(
+                                  'View',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 16,
+                                  color: scheme.primary,
                                 ),
                               ],
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
-                  );
-                },
-              ),
+                    );
+                  },
+                );
+              },
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
 
     if (widget.embedInTab) {
       return body;
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Campus Placement Opportunities'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => _pagingController.refresh(),
-            tooltip: 'Refresh',
-          ),
-        ],
-      ),
+    return AppScreenScaffold(
+      title: 'Drives',
+      useHorizontalPadding: false,
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: () => _pagingController.refresh(),
+          tooltip: 'Refresh',
+        ),
+      ],
       body: body,
     );
   }

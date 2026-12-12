@@ -1,21 +1,21 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:talentloq/models/models.dart';
-
 import '../../core/navigation/app_route.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../mock_data/mock_data.dart';
 import '../../services/chat_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
 import '../../utils/chat_date_util.dart';
+import '../../widgets/app_avatar.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/chat/assistant_message.dart';
 import '../../widgets/chat/thinking_indicator.dart';
 import '../../widgets/skeleton_widgets.dart';
 import '../chat/chat_screen.dart';
 import 'candidate_detail_screen.dart';
 
-/// Recruiter AI Recruitment Intelligence Assistant Screen
-/// Implements Hybrid OKF (Objective Knowledge Filtering) + RAG (Retrieval-Augmented Generation)
-/// with a luxury, modern SaaS aesthetic inspired by glowing intelligence orbs.
 class RecruiterAiScreen extends StatefulWidget {
   final Conversation conversation;
   final VoidCallback onBack;
@@ -42,7 +42,13 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
   final GlobalKey<ChatScreenState> _chatKey = GlobalKey<ChatScreenState>();
   String? _activeSessionId = 'recruiter_ai_bot';
   List<Map<String, dynamic>>? _aiSessions;
+  List<String> _suggestions = const [
+    'Who are you?',
+    'What can you do?',
+    'Show placement statistics',
+  ];
   bool? _isLoadingSessions;
+  String? _loadError;
 
   bool _isLoadingHistory = true;
 
@@ -52,23 +58,29 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
     _loadMessages(null, true);
   }
 
-  Future<void> _loadMessages([String? sessionId, bool showLoading = false]) async {
+  Future<void> _loadMessages([
+    String? sessionId,
+    bool showLoading = false,
+  ]) async {
     final targetId = sessionId ?? (_activeSessionId ?? 'recruiter_ai_bot');
     if (showLoading) {
       setState(() {
         _isLoadingHistory = true;
+        _loadError = null;
         _activeSessionId = targetId;
       });
     } else {
       _activeSessionId = targetId;
     }
+
     try {
       final history = await _chatService.getMessages(targetId);
       if (mounted) {
         setState(() {
           if (showLoading) {
-            _messages.clear();
-            _messages.addAll(history);
+            _messages
+              ..clear()
+              ..addAll(history);
             _isLoadingHistory = false;
           } else {
             final existingIds = _messages.map((m) => m.id).toSet();
@@ -92,15 +104,28 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
               }
             }
           }
+          _loadError = null;
         });
       }
     } catch (_) {
       if (mounted && showLoading) {
-        setState(() => _isLoadingHistory = false);
+        setState(() {
+          _isLoadingHistory = false;
+          _loadError = 'Could not load chat history. Check your connection.';
+        });
       }
     }
+
     if (showLoading) {
       _loadAiSessions();
+      _loadSuggestions();
+    }
+  }
+
+  Future<void> _loadSuggestions() async {
+    final loaded = await _chatService.getRecruiterAiSuggestions();
+    if (mounted && loaded.isNotEmpty) {
+      setState(() => _suggestions = loaded);
     }
   }
 
@@ -141,16 +166,22 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
   }
 
   Future<void> _deleteSession(String sessionId) async {
+    final theme = Theme.of(context);
     final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        content: const Text('Are you sure you want to delete this chat session?'),
+        title: const Text('Delete chat?'),
+        content: const Text('Delete this chat session permanently?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -175,7 +206,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
       recipientId: 'recruiter_ai_bot',
       text: prompt,
       conversationId: targetId,
-      recipientName: 'Talent Scout',
+      recipientName: 'TalentLOQ Agent',
     );
 
     if (mounted) {
@@ -190,22 +221,20 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
     return result?.botResponse;
   }
 
-
   Future<void> _showClearChatDialog() async {
+    final theme = Theme.of(context);
     final confirmed = await AppRoute.showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 24),
-            SizedBox(width: 8),
-            Text('Clear Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            Icon(Icons.delete_sweep_rounded, color: theme.colorScheme.error),
+            const SizedBox(width: AppSpacing.sm),
+            const Expanded(child: Text('Clear chat?')),
           ],
         ),
         content: const Text(
-          'Are you sure you want to delete all messages? This cannot be undone.',
-          style: TextStyle(fontSize: 14),
+          'Delete all messages in this chat? This cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -214,12 +243,11 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(dialogCtx, true),
-            child: const Text('Delete All'),
+            child: const Text('Clear'),
           ),
         ],
       ),
@@ -240,7 +268,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
         await _loadAiSessions();
         messenger.showSnackBar(
           SnackBar(
-            content: Text(ok ? 'Chat cleared successfully' : 'Chat cleared locally'),
+            content: Text(ok ? 'Chat cleared.' : 'Chat cleared locally.'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -253,343 +281,263 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
     _aiSessions ??= [];
     _activeSessionId ??= 'recruiter_ai_bot';
     _isLoadingSessions ??= false;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
     final chatTheme = ChatTheme.of(context);
 
     return Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: false,
-      endDrawer: _buildChatHistorySidebar(theme, isDark),
+      endDrawer: _buildChatHistorySidebar(context),
       backgroundColor: chatTheme.background,
-      appBar: _buildAppBar(theme, isDark),
-      body: ChatScreen(
-        key: _chatKey,
-        messages: _messages,
-        isLoadingHistory: _isLoadingHistory,
-        emptyTitle: 'What can I help with?',
-        emptySubtitle:
-            'Search across student resumes, verified CGPA, projects, and match scores in plain English.',
-        suggestions: const [
-          'Find top Python & FastAPI developers with CGPA > 8.0',
-          'Shortlist candidates with AWS & Docker skills',
-          'Top 3 fullstack engineering talent with internships',
-        ],
-        hintText: 'Ask about candidates, GPAs, or skills...',
-        onAttach: () => _scaffoldKey.currentState?.openEndDrawer(),
-        textPreprocessor: _preprocessAgentMarkdown,
-        extraContentBuilder: (ctx, msg) {
-          final cards = _extractCandidateCards(msg.text);
-          if (cards.isEmpty) return null;
-          return _buildCandidateCardsList(cards, isDark);
-        },
-        onUserMessageAdded: (msg) {
-          setState(() {
-            _messages.add(msg);
-          });
-        },
-        onAssistantMessageCommitted: (msg) {
-          setState(() {
-            _messages.add(msg);
-            final cleanLast = msg.text
-                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
-                .replaceAll('**', '')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-            widget.conversation.lastMessage =
-                cleanLast.isNotEmpty ? cleanLast : msg.text;
-            widget.conversation.time = msg.time;
-          });
-        },
-        onMessageFeedback: (msg, fb) {
-          final rating = fb == MessageFeedback.thumbsUp
-              ? 'up'
-              : (fb == MessageFeedback.thumbsDown ? 'down' : 'none');
-          _chatService.submitFeedback(
-            messageId: msg.id,
-            conversationId: widget.conversation.id,
-            rating: rating,
-          );
-        },
-        onSendMessage: _sendPromptToAgent,
-      ),
+      appBar: _buildAppBar(context),
+      body: _loadError != null && _messages.isEmpty && !_isLoadingHistory
+          ? ErrorState(
+              message: _loadError!,
+              onRetry: () => _loadMessages(_activeSessionId, true),
+            )
+          : ChatScreen(
+              key: _chatKey,
+              messages: _messages,
+              isLoadingHistory: _isLoadingHistory,
+              emptyTitle: 'Recruiter assistant',
+              emptySubtitle:
+                  'Search candidates by skills, CGPA, projects, or internship experience.',
+              suggestions: _suggestions,
+              hintText: 'Ask about candidates, CGPA, or skills…',
+              onAttach: () => _scaffoldKey.currentState?.openEndDrawer(),
+              textPreprocessor: _preprocessAgentMarkdown,
+              extraContentBuilder: (ctx, msg) {
+                final cards = _extractCandidateCards(msg.text);
+                if (cards.isEmpty) return null;
+                return _buildCandidateCardsList(context, cards);
+              },
+              onUserMessageAdded: (msg) {
+                setState(() => _messages.add(msg));
+              },
+              onAssistantMessageCommitted: (msg) {
+                setState(() {
+                  _messages.add(msg);
+                  final cleanLast = msg.text
+                      .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+                      .replaceAll('**', '')
+                      .replaceAll(RegExp(r'\s+'), ' ')
+                      .trim();
+                  widget.conversation.lastMessage = cleanLast.isNotEmpty
+                      ? cleanLast
+                      : msg.text;
+                  widget.conversation.time = msg.time;
+                });
+              },
+              onMessageFeedback: (msg, fb) {
+                final rating = fb == MessageFeedback.thumbsUp
+                    ? 'up'
+                    : (fb == MessageFeedback.thumbsDown ? 'down' : 'none');
+                _chatService.submitFeedback(
+                  messageId: msg.id,
+                  conversationId: widget.conversation.id,
+                  rating: rating,
+                );
+              },
+              onSendMessage: _sendPromptToAgent,
+            ),
     );
   }
 
-  PreferredSizeWidget _buildAppBar(ThemeData theme, bool isDark) {
+  PreferredSizeWidget _buildAppBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final chatTheme = ChatTheme.of(context);
     return AppBar(
-      backgroundColor: isDark ? const Color(0xFF131525) : Colors.white,
-      elevation: 0,
-      scrolledUnderElevation: 0.5,
+      backgroundColor: chatTheme.background,
       leading: IconButton(
-        icon: const Icon(Icons.arrow_back_rounded, size: 22),
+        tooltip: 'Back',
+        icon: const Icon(Icons.arrow_back_rounded),
         onPressed: widget.onBack,
       ),
       titleSpacing: 0,
       title: Row(
         children: [
           const ChatBrandGlyph(size: 24),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.sm),
           Flexible(
             child: Text(
               'TalentLOQ Agent',
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
-              ),
+              style: theme.textTheme.titleLarge,
             ),
           ),
         ],
       ),
       actions: [
         IconButton(
-          tooltip: 'Clear Chat',
-          icon: Icon(
-            Icons.delete_sweep_outlined,
-            size: 20,
-            color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-          ),
+          tooltip: 'Clear chat',
+          icon: const Icon(Icons.delete_sweep_outlined),
           onPressed: _showClearChatDialog,
         ),
-        TextButton.icon(
+        IconButton(
+          tooltip: 'Chat history',
+          icon: const Icon(Icons.history_rounded),
           onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
-          icon: const Icon(Icons.history_rounded, size: 18),
-          label: const Text(
-            'History',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          style: TextButton.styleFrom(
-            foregroundColor: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-          ),
         ),
-        const SizedBox(width: 4),
       ],
     );
   }
 
-  Widget _buildChatHistorySidebar(ThemeData theme, bool isDark) {
-    final width = MediaQuery.of(context).size.width * 0.82;
-    final clampedWidth = width.clamp(280.0, 360.0);
+  Widget _buildChatHistorySidebar(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final width = (MediaQuery.sizeOf(context).width * 0.82).clamp(280.0, 360.0);
     final sessions = _aiSessions ?? const <Map<String, dynamic>>[];
     final activeId = _activeSessionId ?? 'recruiter_ai_bot';
     final isLoading = _isLoadingSessions ?? false;
 
     return Drawer(
-      width: clampedWidth,
-      backgroundColor: isDark ? const Color(0xFF131525) : Colors.white,
+      width: width,
+      backgroundColor: scheme.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(20),
-          bottomLeft: Radius.circular(20),
-        ),
+        borderRadius: BorderRadius.horizontal(left: Radius.circular(20)),
       ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+              ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.history_rounded, size: 18, color: Color(0xFF8B5CF6)),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Chat History',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.3,
-                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  Icon(Icons.history_rounded, color: scheme.primary),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Chat history',
+                      style: theme.textTheme.titleLarge,
                     ),
                   ),
-                  const Spacer(),
                   IconButton(
                     tooltip: 'Close',
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                    icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: ElevatedButton.icon(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: AppButton.primary(
+                label: 'New chat',
+                icon: Icons.add_rounded,
                 onPressed: _startNewChat,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text(
-                  'New Chat',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF8B5CF6),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.lg),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: Text(
-                'PREVIOUS CHATS',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                'Previous chats',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: semantics.textSecondary,
                 ),
               ),
             ),
-            const Divider(height: 12, thickness: 0.6),
+            const Divider(height: AppSpacing.md),
             Expanded(
               child: isLoading
                   ? ListView.separated(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(AppSpacing.md),
                       itemCount: 4,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.sm),
                       itemBuilder: (_, _) => const AppShimmer(
-                        child: SkeletonBox(height: 52, borderRadius: 10),
+                        child: SkeletonBox(
+                          height: 52,
+                          borderRadius: AppSpacing.cardRadius,
+                        ),
                       ),
                     )
                   : sessions.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.chat_bubble_outline_rounded,
-                                  size: 36,
-                                  color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'No previous chats',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                                  ),
-                                ),
-                              ],
+                  ? const EmptyState(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      message: 'No previous chats',
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xs,
+                      ),
+                      itemCount: sessions.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.xs),
+                      itemBuilder: (context, index) {
+                        final session = sessions[index];
+                        final sid = session['id'] as String? ?? '';
+                        final title =
+                            session['title'] as String? ?? 'Conversation';
+                        final lastMsg = session['last_message'] as String? ?? '';
+                        final time = session['time'] as String? ?? '';
+                        final isActive =
+                            sid == activeId ||
+                            (activeId == 'recruiter_ai_bot' &&
+                                index == 0 &&
+                                sessions.length == 1);
+
+                        return ListTile(
+                          selected: isActive,
+                          selectedTileColor: scheme.primaryContainer.withValues(
+                            alpha: 0.45,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.cardRadius,
                             ),
                           ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          itemCount: sessions.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 4),
-                          itemBuilder: (context, index) {
-                            final session = sessions[index];
-                            final sid = session['id'] as String? ?? '';
-                            final title = session['title'] as String? ?? 'Conversation';
-                            final lastMsg = session['last_message'] as String? ?? '';
-                            final time = session['time'] as String? ?? '';
-                            final isActive = sid == activeId ||
-                                (activeId == 'recruiter_ai_bot' && index == 0 && sessions.length == 1);
-
-                            return InkWell(
-                              onTap: () => _selectSession(sid),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: isActive
-                                      ? (isDark
-                                          ? const Color(0xFF8B5CF6).withValues(alpha: 0.18)
-                                          : const Color(0xFF8B5CF6).withValues(alpha: 0.1))
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: isActive
-                                      ? Border.all(
-                                          color: const Color(0xFF8B5CF6).withValues(alpha: 0.4),
-                                          width: 1,
-                                        )
-                                      : null,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  title,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                                                    color: isActive
-                                                        ? (isDark ? Colors.white : const Color(0xFF7C3AED))
-                                                        : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B)),
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                formatChatTimestamp(time),
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          if (lastMsg.isNotEmpty) ...[
-                                            const SizedBox(height: 3),
-                                            Text(
-                                              lastMsg,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    IconButton(
-                                      icon: Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 15,
-                                        color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                                      tooltip: 'Delete chat',
-                                      onPressed: () => _deleteSession(sid),
-                                    ),
-                                  ],
+                          onTap: () => _selectSession(sid),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: isActive ? scheme.primary : null,
+                                  ),
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Text(
+                                formatChatTimestamp(time),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: semantics.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: lastMsg.isNotEmpty
+                              ? Text(
+                                  lastMsg,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: semantics.textSecondary,
+                                  ),
+                                )
+                              : null,
+                          trailing: IconButton(
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: semantics.textSecondary,
+                            ),
+                            tooltip: 'Delete chat',
+                            onPressed: () => _deleteSession(sid),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
@@ -598,8 +546,9 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
   }
 
   List<Map<String, dynamic>> _extractCandidateCards(String rawText) {
-    final cardMatch =
-        RegExp(r'<!-- CANDIDATE_CARDS:(.*?) -->').firstMatch(rawText);
+    final cardMatch = RegExp(
+      r'<!-- CANDIDATE_CARDS:(.*?) -->',
+    ).firstMatch(rawText);
     if (cardMatch == null) return const [];
     final jsonStr = cardMatch.group(1);
     if (jsonStr == null || jsonStr.isEmpty) return const [];
@@ -637,8 +586,8 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
         return false;
       }
       return !RegExp(
-              r'^\s*(?:[-*•]|\d+\.)\s*(?:\*\*)?[^*:\n]+(?:\*\*)?\s*[-–—:,]')
-          .hasMatch(trimmed);
+        r'^\s*(?:[-*•]|\d+\.)\s*(?:\*\*)?[^*:\n]+(?:\*\*)?\s*[-–—:,]',
+      ).hasMatch(trimmed);
     }).toList();
     displayText = lines.join('\n').trim();
     return displayText.isEmpty
@@ -646,138 +595,124 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
         : displayText;
   }
 
-  Widget _buildCandidateCardsList(List<Map<String, dynamic>> cards, bool isDark) {
+  Widget _buildCandidateCardsList(
+    BuildContext context,
+    List<Map<String, dynamic>> cards,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: cards.map((cand) => _buildSingleCandidateCard(cand, isDark)).toList(),
+      children: cards
+          .map((cand) => _buildSingleCandidateCard(context, cand))
+          .toList(),
     );
   }
 
-  Widget _buildSingleCandidateCard(Map<String, dynamic> cand, bool isDark) {
+  Widget _buildSingleCandidateCard(
+    BuildContext context,
+    Map<String, dynamic> cand,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+
     final candId = (cand['student_id'] ?? '').toString();
     final name = (cand['full_name'] ?? 'Candidate').toString();
     final cgpa = ((cand['cgpa'] ?? 0.0) as num).toDouble();
-    final branch = (cand['branch'] ?? 'Computer Science & Engineering').toString();
+    final branch = (cand['branch'] ?? '').toString();
     final matchScore = ((cand['match_score'] ?? 75) as num).toInt();
     final internshipCount = ((cand['internship_count'] ?? 0) as num).toInt();
 
-    final rawSkills = (cand['skills'] as List?) ?? (cand['top_skills'] as List?) ?? (cand['matched_skills'] as List?) ?? [];
-    final allSkills = rawSkills.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).toSet().toList();
-
-    final initials = name.trim().split(' ').map((e) => e.isNotEmpty ? e[0].toUpperCase() : '').take(2).join('');
+    final rawSkills =
+        (cand['skills'] as List?) ??
+        (cand['top_skills'] as List?) ??
+        (cand['matched_skills'] as List?) ??
+        [];
+    final allSkills = rawSkills
+        .map((e) => e.toString().trim())
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .toList();
 
     final candObj = Candidate(
       id: candId,
       name: name,
-      roleTitle: allSkills.isNotEmpty ? allSkills.first : 'Engineering Candidate',
+      roleTitle: allSkills.isNotEmpty ? allSkills.first : 'Candidate',
       avatarUrl: (cand['avatar_url'] ?? '').toString(),
-      location: 'Vadodara, India',
-      experience: '$internshipCount Internships',
+      location: '',
+      experience: '$internshipCount internships',
       education: branch,
       matchScore: matchScore.toDouble(),
       skills: allSkills,
-      bio: (cand['summary'] ?? 'Verified candidate from university database.').toString(),
-      status: 'Profile Verified',
+      bio: (cand['summary'] ?? '').toString(),
+      status: 'Verified',
       cgpa: cgpa,
     );
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF101221) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark ? const Color(0xFF272C4C) : const Color(0xFFE2E8F0),
-          width: 1,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                AppAvatar(
+                  radius: 18,
+                  imageUrl: candObj.avatarUrl,
+                  fallbackText: name,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: theme.textTheme.titleSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        [
+                          if (branch.isNotEmpty) branch,
+                          '${cgpa.toStringAsFixed(2)} CGPA',
+                        ].join(' • '),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: semantics.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton.secondary(
+                    label: 'Profile',
+                    icon: Icons.person_outline_rounded,
+                    onPressed: () => _openCandidateProfile(candObj),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: AppButton.secondary(
+                    label: 'Compare',
+                    icon: Icons.compare_arrows_rounded,
+                    foregroundColor: scheme.primary,
+                    onPressed: () => _chatKey.currentState?.sendPrompt(
+                      'Compare $name with the other matching candidates.',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFEEF2FF),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Text(
-                    initials,
-                    style: TextStyle(
-                      color: isDark ? const Color(0xFFC7D2FE) : const Color(0xFF4338CA),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      '$branch · ${cgpa.toStringAsFixed(2)} CGPA',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    side: BorderSide(
-                      color: isDark ? const Color(0xFF373A63) : const Color(0xFFCBD5E1),
-                    ),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  icon: const Icon(Icons.person_outline_rounded, size: 14),
-                  label: const Text('View Profile', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                  onPressed: () => _openCandidateProfile(candObj),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    side: const BorderSide(color: Color(0xFF6366F1)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  icon: const Icon(Icons.compare_arrows_rounded, size: 14, color: Color(0xFF6366F1)),
-                  label: const Text('Compare', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF6366F1))),
-                  onPressed: () => _chatKey.currentState?.sendPrompt('Compare $name with the other matching candidates.'),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -793,11 +728,11 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
           onBack: () => Navigator.pop(context),
           onScheduleInterview: () {
             Navigator.pop(context);
-            _chatKey.currentState?.sendPrompt('Schedule an interview for ${candidate.name}');
+            _chatKey.currentState?.sendPrompt(
+              'Schedule an interview for ${candidate.name}',
+            );
           },
-          onSendMessage: () {
-            Navigator.pop(context);
-          },
+          onSendMessage: () => Navigator.pop(context),
         ),
       );
     }

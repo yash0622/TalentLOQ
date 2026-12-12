@@ -66,7 +66,9 @@ class _StreamingTextState extends State<StreamingText>
   @override
   Widget build(BuildContext context) {
     final chatTheme = ChatTheme.of(context);
-    final resolvedStyle = widget.style ?? chatTheme.assistantTextStyle;
+    final resolvedStyle = widget.style ??
+        (Theme.of(context).textTheme.bodyLarge ?? const TextStyle())
+            .merge(chatTheme.assistantTextStyle);
     final reduceMotion = AppMotion.reduceMotion(context);
 
     final cursorWidget = AnimatedOpacity(

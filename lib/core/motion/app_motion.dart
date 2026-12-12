@@ -22,6 +22,9 @@ class AppMotion {
   static const Duration dockPill = Duration(milliseconds: 380);
   static const Duration page = Duration(milliseconds: 400);
   static const Duration slowBase = Duration(milliseconds: 420);
+  static const Duration authSwitch = Duration(milliseconds: 350);
+  static const Duration authColorFade = Duration(milliseconds: 200);
+  static const Duration authTransitionMin = Duration(milliseconds: 600);
 
   // Micro-timing, skeleton & loop durations
   static const Duration streamFlush = Duration(milliseconds: 40);
@@ -349,7 +352,7 @@ class AppLoadingSwitcher extends StatelessWidget {
   final bool isLoading;
   final bool isSuccess;
   final Widget child;
-  final Color spinnerColor;
+  final Color? spinnerColor;
   final double spinnerSize;
 
   const AppLoadingSwitcher({
@@ -357,12 +360,14 @@ class AppLoadingSwitcher extends StatelessWidget {
     required this.isLoading,
     this.isSuccess = false,
     required this.child,
-    this.spinnerColor = Colors.white,
+    this.spinnerColor,
     this.spinnerSize = 18,
   });
 
   @override
   Widget build(BuildContext context) {
+    final resolvedSpinnerColor =
+        spinnerColor ?? Theme.of(context).colorScheme.onPrimary;
     return AppAnimatedSwitcher(
       duration: AppMotion.fast,
       child: isLoading
@@ -371,7 +376,7 @@ class AppLoadingSwitcher extends StatelessWidget {
               width: spinnerSize,
               height: spinnerSize,
               child: CircularProgressIndicator(
-                color: spinnerColor,
+                color: resolvedSpinnerColor,
                 strokeWidth: 2,
               ),
             )
@@ -380,7 +385,7 @@ class AppLoadingSwitcher extends StatelessWidget {
                   Icons.check_rounded,
                   key: const ValueKey('success'),
                   size: spinnerSize + 2,
-                  color: spinnerColor,
+                  color: resolvedSpinnerColor,
                 )
               : KeyedSubtree(
                   key: const ValueKey('idle'),
@@ -418,8 +423,9 @@ class AppAnimatedButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !isLoading && !isSuccess;
+    final scheme = Theme.of(context).colorScheme;
     final fg = foregroundColor ??
-        (outlined ? Theme.of(context).colorScheme.primary : Colors.white);
+        (outlined ? scheme.primary : scheme.onPrimary);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(borderRadius),
     );

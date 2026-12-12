@@ -101,7 +101,6 @@ class ChatTheme extends ThemeExtension<ChatTheme> {
       );
 
   TextStyle get assistantTextStyle => TextStyle(
-        fontFamily: 'Newsreader',
         fontSize: 16.5,
         height: 1.6,
         color: textPrimary,

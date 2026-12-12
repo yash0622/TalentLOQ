@@ -185,15 +185,14 @@ async def login(
     user_agent = request.headers.get("user-agent", "unknown")
     device_id = x_device_id or f"dev-{hash_token(user_agent)[:12]}"
 
-    role = determine_role(email_clean)
-    if role == "student" and not email_clean.endswith("@gsfcuniversity.ac.in"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Incorrect email"
-        )
-
     user_data = await users_collection.find_one({"email": email_clean})
     if not user_data:
+        role = determine_role(email_clean)
+        if role == "student" and not email_clean.endswith("@gsfcuniversity.ac.in"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Incorrect email"
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password"
@@ -1355,6 +1354,13 @@ async def get_user_notifications(
         raw_chats = await chat_cursor.to_list(length=50)
         chats = []
         for c in raw_chats:
+            conv_id = str(c.get("conversation_id", "")).lower()
+            sender_id = str(c.get("sender_id", "")).lower()
+            if sender_id == "ai_bot" or (
+                conv_id == "ai_bot"
+                or (conv_id.endswith("_ai_bot") and not conv_id.endswith("_recruiter_ai_bot"))
+            ):
+                continue
             doc = dict(c)
             doc["_id"] = str(doc["_id"])
             chats.append(doc)

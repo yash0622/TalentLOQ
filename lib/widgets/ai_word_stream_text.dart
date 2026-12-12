@@ -106,9 +106,9 @@ class _AiWordStreamTextState extends State<AiWordStreamText> {
             child: Container(
               margin: const EdgeInsets.only(left: 2),
               width: 2,
-              height: (widget.style?.fontSize ?? 13.5) * 1.15,
+              height: (widget.style?.fontSize ?? 14) * 1.15,
               decoration: BoxDecoration(
-                color: const Color(0xFF6366F1),
+                color: Theme.of(context).colorScheme.primary,
                 borderRadius: BorderRadius.circular(1),
               ),
             ),

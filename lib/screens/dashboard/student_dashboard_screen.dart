@@ -3,10 +3,12 @@ import '../../core/motion/app_motion.dart';
 import '../../core/navigation/app_route.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
-import '../../theme/app_colors.dart';
+import '../../services/application_visibility_state.dart';
 import '../../services/drive_service.dart';
 import '../../services/interview_service.dart';
-import '../../services/application_visibility_state.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/skeleton_widgets.dart';
 import '../jobs/company_detail_screen.dart';
 
@@ -35,6 +37,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   List<Map<String, dynamic>> _recommendedDrives = [];
   List<Map<String, dynamic>> _broadcasts = [];
   bool _isLoadingJobs = true;
+  String? _loadError;
   int _appliedCount = 0;
   int _inReviewCount = 0;
   int _interviewsCount = 0;
@@ -43,7 +46,9 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    ApplicationVisibilityState.instance.addListener(_onApplicationStateChanged);
+    ApplicationVisibilityState.instance.addListener(
+      _onApplicationStateChanged,
+    );
     _loadBackendDrives();
   }
 
@@ -55,11 +60,16 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
   @override
   void dispose() {
-    ApplicationVisibilityState.instance.removeListener(_onApplicationStateChanged);
+    ApplicationVisibilityState.instance.removeListener(
+      _onApplicationStateChanged,
+    );
     super.dispose();
   }
 
   Future<void> _loadBackendDrives() async {
+    if (mounted) {
+      setState(() => _loadError = null);
+    }
     try {
       final results = await Future.wait([
         _driveService.getMyApplicationsPaginated(page: 1, limit: 20),
@@ -72,19 +82,30 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       final apps = appsResponse.items;
       final inReview = apps.where((a) {
         final st = (a['status'] ?? '').toString().toLowerCase();
-        final outcome = (a['final_outcome'] ?? (a['status'] is Map ? a['status']['final_outcome'] : ''))?.toString().toLowerCase() ?? '';
-        return st == 'under_review' || st == 'applied' || st == 'in_review' || outcome.contains('progress') || outcome.contains('review') || outcome.contains('pending');
+        final outcome =
+            (a['final_outcome'] ??
+                    (a['status'] is Map ? a['status']['final_outcome'] : ''))
+                ?.toString()
+                .toLowerCase() ??
+            '';
+        return st == 'under_review' ||
+            st == 'applied' ||
+            st == 'in_review' ||
+            outcome.contains('progress') ||
+            outcome.contains('review') ||
+            outcome.contains('pending');
       }).length;
 
       final interviews = results[1] as List<dynamic>;
       final nextIntv = interviews.isNotEmpty ? interviews.first : null;
-
       final drives = results[2] as List<dynamic>;
       final announcements = results[3] as List<Map<String, dynamic>>;
 
       if (mounted) {
         setState(() {
-          _appliedCount = appsResponse.totalCount > 0 ? appsResponse.totalCount : apps.length;
+          _appliedCount = appsResponse.totalCount > 0
+              ? appsResponse.totalCount
+              : apps.length;
           _inReviewCount = inReview;
           _interviewsCount = interviews.length;
           _upcomingInterview = nextIntv;
@@ -93,606 +114,577 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               .cast<Map<String, dynamic>>()
               .where((d) {
                 final id = (d['drive_id'] ?? d['listing_id'] ?? '').toString();
-                final company = (d['company_name'] ?? d['company'] ?? '').toString();
-                return !ApplicationVisibilityState.instance.isApplied(id, company);
+                final company = (d['company_name'] ?? d['company'] ?? '')
+                    .toString();
+                return !ApplicationVisibilityState.instance.isApplied(
+                  id,
+                  company,
+                );
               })
               .take(5)
               .toList();
+          _loadError = null;
         });
       }
     } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadError =
+              'Could not load your dashboard. Check your connection and try again.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _isLoadingJobs = false);
     }
   }
 
+  InterviewSlot? get _bookedMockSlot {
+    for (final slot in MockData.interviewSlots) {
+      if (slot.isBooked) return slot;
+    }
+    return null;
+  }
+
+  String _formatCtc(dynamic rawMin, dynamic rawMax) {
+    final ctcMin = rawMin != null
+        ? (double.tryParse(rawMin.toString()) ?? 6.0)
+        : 6.0;
+    final ctcMax = rawMax != null
+        ? (double.tryParse(rawMax.toString()) ?? 12.0)
+        : 12.0;
+    final minStr = ctcMin % 1 == 0
+        ? ctcMin.toInt().toString()
+        : ctcMin.toStringAsFixed(1);
+    final maxStr = ctcMax % 1 == 0
+        ? ctcMax.toInt().toString()
+        : ctcMax.toStringAsFixed(1);
+    return '$minStr - $maxStr LPA';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final pad = AppSpacing.horizontal(context);
+    final bookedSlot = _bookedMockSlot;
+    final hasInterview = _upcomingInterview != null || bookedSlot != null;
 
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isSmallScreen = screenWidth < 380;
-    final contentPadding = isSmallScreen ? 12.0 : 16.0;
+    if (!_isLoadingJobs && _loadError != null && _recommendedDrives.isEmpty) {
+      return ErrorState(
+        message: _loadError!,
+        onRetry: () {
+          setState(() => _isLoadingJobs = true);
+          _loadBackendDrives();
+        },
+      );
+    }
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(contentPadding, contentPadding, contentPadding, 120.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Key Metrics Grid (Interactive, skeletons avoid 0/None flash while loading)
-          AppAnimatedSwitcher(
-            duration: AppMotion.quick,
-            child: _isLoadingJobs
-                ? Row(
-                    key: const ValueKey('stats-loading'),
-                    children: [
-                      const Expanded(child: StatCardSkeleton()),
-                      SizedBox(width: isSmallScreen ? 6 : 8),
-                      const Expanded(child: StatCardSkeleton()),
-                      SizedBox(width: isSmallScreen ? 6 : 8),
-                      const Expanded(child: StatCardSkeleton()),
-                    ],
-                  )
-                : Row(
-                    key: const ValueKey('stats-loaded'),
-                    children: [
-                      _buildStatCard(
-                        context: context,
-                        isSmallScreen: isSmallScreen,
-                        title: 'Applications',
-                        value: '$_appliedCount',
-                        subtitle: '$_inReviewCount In Review',
-                        icon: Icons.assignment_outlined,
-                        color: AppColors.lightPrimary,
-                        onTap: widget.onViewApplications ?? widget.onViewAllJobs,
-                      ),
-                      SizedBox(width: isSmallScreen ? 6 : 8),
-                      _buildStatCard(
-                        context: context,
-                        isSmallScreen: isSmallScreen,
-                        title: 'Interviews',
-                        value: '$_interviewsCount',
-                        subtitle: _interviewsCount > 0 ? 'Scheduled' : 'None',
-                        icon: Icons.calendar_today_rounded,
-                        color: AppColors.success,
-                        onTap: () => _showUpcomingInterviewDetailsSheet(context),
-                      ),
-                      SizedBox(width: isSmallScreen ? 6 : 8),
-                      _buildStatCard(
-                        context: context,
-                        isSmallScreen: isSmallScreen,
-                        title: 'Active Drives',
-                        value: _recommendedDrives.isNotEmpty ? '${_recommendedDrives.length}' : '0',
-                        subtitle: _recommendedDrives.isNotEmpty ? 'Open For You' : 'None Active',
-                        icon: Icons.bolt_rounded,
-                        color: AppColors.warning,
-                        onTap: widget.onViewAllJobs,
-                      ),
-                    ],
-                  ),
-          ),
-          const SizedBox(height: 24),
-
-          // Upcoming Interview Alert Card
-          if (_upcomingInterview != null || MockData.interviewSlots.where((s) => s.isBooked).isNotEmpty) ...[
-            Card(
-              color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark
-                      ? AppColors.darkPrimaryContainer.withValues(alpha: 0.6)
-                      : AppColors.lightPrimary.withValues(alpha: 0.3),
-                  width: 1.5,
-                ),
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(isSmallScreen ? 12 : 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return RefreshIndicator(
+      onRefresh: _loadBackendDrives,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          pad,
+          AppSpacing.lg,
+          pad,
+          AppSpacing.dockClearance,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppAnimatedSwitcher(
+              duration: AppMotion.quick,
+              child: _isLoadingJobs
+                  ? const StatCardSkeleton(key: ValueKey('stats-loading'))
+                  : Row(
+                      key: const ValueKey('stats-loaded'),
                       children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(7),
-                                decoration: BoxDecoration(
-                                  color: AppColors.success.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(
-                                  Icons.videocam_rounded,
-                                  color: AppColors.success,
-                                  size: 18,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Upcoming Interview',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: isSmallScreen ? 13 : 15,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
+                        _buildStatCard(
+                          context: context,
+                          title: 'Applications',
+                          value: '$_appliedCount',
+                          subtitle: '$_inReviewCount in review',
+                          icon: Icons.assignment_outlined,
+                          color: scheme.primary,
+                          onTap:
+                              widget.onViewApplications ?? widget.onViewAllJobs,
                         ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.successLightBg,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text(
-                            'Confirmed',
-                            style: TextStyle(
-                              color: AppColors.success,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                        const SizedBox(width: AppSpacing.sm),
+                        _buildStatCard(
+                          context: context,
+                          title: 'Interviews',
+                          value: '$_interviewsCount',
+                          subtitle: _interviewsCount > 0 ? 'Scheduled' : 'None',
+                          icon: Icons.calendar_today_rounded,
+                          color: semantics.success,
+                          onTap: () =>
+                              _showUpcomingInterviewDetailsSheet(context),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        _buildStatCard(
+                          context: context,
+                          title: 'Drives',
+                          value: '${_recommendedDrives.length}',
+                          subtitle: _recommendedDrives.isNotEmpty
+                              ? 'Open'
+                              : 'None',
+                          icon: Icons.bolt_rounded,
+                          color: semantics.warning,
+                          onTap: widget.onViewAllJobs,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _upcomingInterview?['interview_type'] ??
-                          (MockData.interviewSlots.isNotEmpty
-                              ? MockData.interviewSlots.firstWhere((s) => s.isBooked, orElse: () => MockData.interviewSlots.first).position
-                              : 'Technical Interview'),
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontSize: isSmallScreen ? 13 : 15,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.access_time_rounded, size: 15, color: AppColors.lightTextSecondary),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _upcomingInterview != null
-                                ? '${_upcomingInterview?['date'] ?? ''} • ${_upcomingInterview?['time'] ?? ''}'
-                                : (MockData.interviewSlots.isNotEmpty
-                                    ? MockData.interviewSlots.firstWhere((s) => s.isBooked, orElse: () => MockData.interviewSlots.first).time
-                                    : ''),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: isSmallScreen ? 11 : 13,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppScaleOnTap(
-                            enableHaptics: true,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(minimumSize: const Size(0, 46)),
-                              onPressed: widget.onViewMessages,
-                              icon: const Icon(Icons.video_call_rounded, size: 18),
-                              label: const Text('Join Video Call'),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
             ),
-          ] else ...[
-            Card(
-              color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.all(16),
+            const SizedBox(height: AppSpacing.xl),
+            if (hasInterview)
+              _buildUpcomingInterviewCard(context, bookedSlot)
+            else
+              AppCard(
                 child: Row(
                   children: [
-                    Padding(
-                      padding: EdgeInsets.all(10),
-                      child: Icon(Icons.event_available_rounded, color: AppColors.lightPrimary, size: 24),
+                    Icon(
+                      Icons.event_available_rounded,
+                      color: scheme.primary,
+                      size: 24,
                     ),
-                    SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('No Upcoming Interviews', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          SizedBox(height: 2),
-                          Text('Campus placement interviews scheduled by recruiters will appear here.', style: TextStyle(fontSize: 11, color: AppColors.lightTextSecondary)),
+                          Text(
+                            'No upcoming interviews',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Scheduled interviews will appear here.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: semantics.textSecondary,
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-          ],
-          if (_broadcasts.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            _buildBroadcastSection(context, isDark),
-          ],
-          const SizedBox(height: 24),
-
-          // Recommended Jobs Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Recommended for You',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontSize: isSmallScreen ? 16 : 18,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 6),
-              AppScaleOnTap(
-                child: TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 44)),
-                  onPressed: widget.onViewAllJobs,
-                  child: Text(
-                    'View Marketplace →',
-                    style: TextStyle(fontSize: isSmallScreen ? 11 : 13),
-                  ),
-                ),
-              ),
+            if (_broadcasts.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xl),
+              _buildBroadcastSection(context),
             ],
-          ),
-          const SizedBox(height: 10),
-
-          // Jobs List / Empty State (cross-fades cleanly without layout pop)
-          AppAnimatedSwitcher(
-            duration: AppMotion.actionFade,
-            child: _isLoadingJobs
-                ? Column(
-                    key: const ValueKey('drives-loading'),
-                    children: List.generate(
-                      3,
-                      (_) => const Padding(
-                        padding: EdgeInsets.only(bottom: 12),
-                        child: DriveCardSkeleton(),
+            const SizedBox(height: AppSpacing.xl),
+            SectionHeader(
+              title: 'Recommended drives',
+              actionLabel: 'See all',
+              onAction: widget.onViewAllJobs,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppAnimatedSwitcher(
+              duration: AppMotion.actionFade,
+              child: _isLoadingJobs
+                  ? Column(
+                      key: const ValueKey('drives-loading'),
+                      children: List.generate(
+                        3,
+                        (_) => const Padding(
+                          padding: EdgeInsets.only(bottom: AppSpacing.md),
+                          child: DriveCardSkeleton(),
+                        ),
                       ),
-                    ),
-                  )
-                : _recommendedDrives.isNotEmpty
-                    ? Column(
-                        key: const ValueKey('drives-loaded'),
-                        children: [
-                        for (int index = 0; index < _recommendedDrives.length; index++) ...[
-                          if (index > 0) const SizedBox(height: 12),
-                          Builder(
-                            builder: (context) {
-                              final drive = _recommendedDrives[index];
-                              final rawMin = drive['ctc_min'];
-                              final rawMax = drive['ctc_max'];
-                              final ctcMin = (rawMin != null ? (double.tryParse(rawMin.toString()) ?? 6.0) : 6.0).round();
-                              final ctcMax = (rawMax != null ? (double.tryParse(rawMax.toString()) ?? 12.0) : 12.0).round();
-                              final title = drive['interview_job'] ?? drive['drive_title'] ?? 'Placement Listing';
-                              final company = drive['company_name'] ?? drive['company'] ?? 'Company';
-                              final jobType = (drive['mode'] ?? 'Full-Time').toString().replaceAll('_', ' ');
-
-                              return RepaintBoundary(
-                                child: AppStaggeredItem(
-                                  index: index,
-                                  child: AppScaleOnTap(
-                                key: ValueKey(drive['drive_id'] ?? drive['listing_id'] ?? index),
-                                enableHaptics: true,
-                                pressedScale: 0.98,
-                                onTap: () {
-                                  AppRoute.push(
-                                    context,
-                                    CompanyDetailScreen(
-                                      listingId: (drive['drive_id'] ?? drive['listing_id']).toString(),
-                                      initialData: drive,
-                                      onNavigateToProfile: () => widget.onViewApplications?.call(),
-                                    ),
-                                  );
-                                },
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: EdgeInsets.all(isSmallScreen ? 12 : 14),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              width: isSmallScreen ? 38 : 44,
-                                              height: isSmallScreen ? 38 : 44,
-                                              decoration: BoxDecoration(
-                                                color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                                                borderRadius: BorderRadius.circular(12),
-                                              ),
-                                              child: Center(
-                                                child: Icon(
-                                                  Icons.business_rounded,
-                                                  color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-                                                  size: isSmallScreen ? 20 : 24,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    title,
-                                                    style: theme.textTheme.titleMedium?.copyWith(
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: isSmallScreen ? 14 : 15,
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                  ),
-                                                  const SizedBox(height: 2),
-                                                  Text(
-                                                    company,
-                                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                                      fontSize: isSmallScreen ? 12 : 13,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Icon(
-                                              Icons.arrow_forward_ios_rounded,
-                                              size: 14,
-                                              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 6,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                              decoration: BoxDecoration(
-                                                color: isDark
-                                                    ? AppColors.darkSurfaceContainerHigh
-                                                    : AppColors.lightSurfaceContainerLow,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                jobType,
-                                                style: theme.textTheme.labelMedium?.copyWith(
-                                                  fontSize: isSmallScreen ? 10 : 11,
-                                                ),
-                                              ),
-                                            ),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.successLightBg,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                '₹${ctcMin % 1 == 0 ? ctcMin.toInt() : ctcMin} - ₹${ctcMax % 1 == 0 ? ctcMax.toInt() : ctcMax} LPA',
-                                                style: theme.textTheme.labelMedium?.copyWith(
-                                                  color: AppColors.success,
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: isSmallScreen ? 10 : 11,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              ),
-                              );
-                            },
+                    )
+                  : _recommendedDrives.isNotEmpty
+                  ? Column(
+                      key: const ValueKey('drives-loaded'),
+                      children: [
+                        for (
+                          int index = 0;
+                          index < _recommendedDrives.length;
+                          index++
+                        ) ...[
+                          if (index > 0) const SizedBox(height: AppSpacing.md),
+                          _buildRecommendedDriveCard(
+                            context,
+                            _recommendedDrives[index],
+                            index,
                           ),
                         ],
                       ],
                     )
-                  : Card(
-                      key: const ValueKey('drives-empty'),
-                      color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(
-                          color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                        ),
-                      ),
-                      child: const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Column(
-                          children: [
-                            Icon(Icons.business_center_outlined, size: 48, color: AppColors.lightTextSecondary),
-                            SizedBox(height: 12),
-                            Text(
-                              'No Companies Registered Yet',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'No recruiters or companies have posted job openings yet. New campus placement drives will appear here once registered.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                            ),
-                          ],
-                        ),
+                  : const AppCard(
+                      key: ValueKey('drives-empty'),
+                      padding: EdgeInsets.all(AppSpacing.xl),
+                      child: EmptyState(
+                        icon: Icons.business_center_outlined,
+                        message: 'No placement drives yet',
+                        subtitle:
+                            'Openings from recruiters will appear here once published.',
                       ),
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUpcomingInterviewCard(
+    BuildContext context,
+    InterviewSlot? bookedSlot,
+  ) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+
+    final title =
+        (_upcomingInterview?['interview_type'] ??
+                bookedSlot?.position ??
+                'Scheduled interview')
+            .toString();
+    final date = (_upcomingInterview?['date'] ?? '').toString();
+    final time = (_upcomingInterview?['time'] ?? bookedSlot?.time ?? '')
+        .toString();
+    final whenText = [date, time].where((s) => s.isNotEmpty).join(' • ');
+
+    return AppCard(
+      borderColor: theme.colorScheme.primary.withValues(alpha: 0.35),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.videocam_rounded, color: semantics.success, size: 20),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Upcoming interview',
+                  style: theme.textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              AppStatusBadge(
+                label: 'Confirmed',
+                foregroundColor: semantics.success,
+                backgroundColor: semantics.successBg,
+              ),
+            ],
           ),
-          const SizedBox(height: 110),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            title,
+            style: theme.textTheme.titleSmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (whenText.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              children: [
+                Icon(
+                  Icons.access_time_rounded,
+                  size: 16,
+                  color: semantics.textSecondary,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    whenText,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: semantics.textSecondary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          AppButton.primary(
+            label: 'Join call',
+            icon: Icons.video_call_rounded,
+            onPressed: widget.onViewMessages,
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRecommendedDriveCard(
+    BuildContext context,
+    Map<String, dynamic> drive,
+    int index,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+
+    final title = (drive['interview_job'] ?? drive['drive_title'] ?? 'Role')
+        .toString();
+    final company = (drive['company_name'] ?? drive['company'] ?? 'Company')
+        .toString();
+    final jobType = (drive['mode'] ?? 'Full-time')
+        .toString()
+        .replaceAll('_', ' ')
+        .trim();
+    final ctcLabel = _formatCtc(drive['ctc_min'], drive['ctc_max']);
+
+    return RepaintBoundary(
+      child: AppStaggeredItem(
+        index: index,
+        child: AppCard(
+          key: ValueKey(drive['drive_id'] ?? drive['listing_id'] ?? index),
+          onTap: () {
+            AppRoute.push(
+              context,
+              CompanyDetailScreen(
+                listingId: (drive['drive_id'] ?? drive['listing_id'])
+                    .toString(),
+                initialData: drive,
+                onNavigateToProfile: () => widget.onViewApplications?.call(),
+              ),
+            );
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.cardRadius,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.business_rounded,
+                      color: scheme.primary,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: theme.textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          company,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: semantics.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: semantics.textSecondary,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  AppStatusBadge(
+                    label: jobType,
+                    foregroundColor: scheme.onSurface,
+                    backgroundColor: semantics.mutedSurface,
+                  ),
+                  AppStatusBadge(
+                    label: ctcLabel,
+                    foregroundColor: semantics.success,
+                    backgroundColor: semantics.successBg,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   void _showUpcomingInterviewDetailsSheet(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final semantics = AppSemanticColors.of(context);
+    final bookedSlot = _bookedMockSlot;
+
+    final roleTitle =
+        (_upcomingInterview?['interview_type'] ??
+                bookedSlot?.position ??
+                'No interview scheduled')
+            .toString();
+    final company =
+        (_upcomingInterview?['company_name'] ?? bookedSlot?.type ?? '')
+            .toString();
+    final date = (_upcomingInterview?['date'] ?? '').toString();
+    final time = (_upcomingInterview?['time'] ?? bookedSlot?.time ?? '')
+        .toString();
+    final whenText = [date, time].where((s) => s.isNotEmpty).join(' • ');
+    final format = (_upcomingInterview?['format'] ?? '').toString();
+    final hasAny = _upcomingInterview != null || bookedSlot != null;
 
     AppRoute.showBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (_) => Container(
-        padding: const EdgeInsets.all(24),
+      builder: (sheetCtx) => Container(
+        padding: const EdgeInsets.all(AppSpacing.xl),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          color: theme.colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppSpacing.xl),
+          ),
         ),
         child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                    borderRadius: BorderRadius.circular(2),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Interview Details',
-                      style: theme.textTheme.headlineSmall,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.successLightBg,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Text(
-                      'Confirmed',
-                      style: TextStyle(
-                        color: AppColors.success,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Interview details',
+                        style: theme.textTheme.headlineMedium,
                       ),
                     ),
+                    if (hasAny)
+                      AppStatusBadge(
+                        label: 'Confirmed',
+                        foregroundColor: semantics.success,
+                        backgroundColor: semantics.successBg,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                if (!hasAny)
+                  const EmptyState(
+                    icon: Icons.event_available_rounded,
+                    message: 'No interview scheduled yet',
+                    subtitle: 'Scheduled interviews will appear here.',
+                  )
+                else ...[
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.work_outline_rounded,
+                              color: theme.colorScheme.primary,
+                              size: 20,
+                            ),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(
+                              child: Text(
+                                roleTitle,
+                                style: theme.textTheme.titleMedium,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (company.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            company,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: semantics.textSecondary,
+                            ),
+                          ),
+                        ],
+                        if (whenText.isNotEmpty) ...[
+                          const Divider(height: AppSpacing.xl),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.access_time_rounded,
+                                color: theme.colorScheme.primary,
+                                size: 20,
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Text(
+                                  whenText,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (format.isNotEmpty) ...[
+                          const Divider(height: AppSpacing.xl),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.videocam_outlined,
+                                color: theme.colorScheme.primary,
+                                size: 20,
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Text(
+                                  format,
+                                  style: theme.textTheme.bodyMedium,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  AppButton.primary(
+                    label: 'Join call',
+                    icon: Icons.video_call_rounded,
+                    onPressed: () {
+                      Navigator.pop(sheetCtx);
+                      widget.onViewMessages();
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton.secondary(
+                    label: 'Message recruiter',
+                    icon: Icons.chat_bubble_outline_rounded,
+                    onPressed: () {
+                      Navigator.pop(sheetCtx);
+                      widget.onViewMessages();
+                    },
                   ),
                 ],
-              ),
-              const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.work_outline_rounded, color: AppColors.lightPrimary),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Senior Frontend Engineer',
-                              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text('TechCorp Solutions • San Francisco, CA', style: theme.textTheme.bodyMedium),
-                      const Divider(height: 24),
-                      Row(
-                        children: [
-                          const Icon(Icons.access_time_rounded, color: AppColors.lightPrimary),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Tomorrow, 10:00 AM - 10:45 AM (EST)',
-                              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 24),
-                      Row(
-                        children: [
-                          const Icon(Icons.videocam_outlined, color: AppColors.lightPrimary),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Format: TalentLOQ HD Video Interview',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  widget.onViewMessages();
-                },
-                icon: const Icon(Icons.video_call_rounded),
-                label: const Text('Join Video Call Now'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  widget.onViewMessages();
-                },
-                icon: const Icon(Icons.chat_bubble_outline_rounded),
-                label: const Text('Message Recruiter'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -701,7 +693,6 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
   Widget _buildStatCard({
     required BuildContext context,
-    required bool isSmallScreen,
     required String title,
     required String value,
     required String subtitle,
@@ -710,122 +701,87 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     VoidCallback? onTap,
   }) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final semantics = AppSemanticColors.of(context);
 
     return Expanded(
-      child: RepaintBoundary(
-        child: AppScaleOnTap(
-          enableHaptics: true,
-          onTap: onTap,
-          child: Card(
-            color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface,
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isSmallScreen ? 6 : 10,
-                vertical: isSmallScreen ? 8 : 12,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(icon, color: color, size: isSmallScreen ? 16 : 20),
-                  SizedBox(height: isSmallScreen ? 4 : 8),
-                  Text(
-                    value,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: isSmallScreen ? 16 : 20,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    title,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: isSmallScreen ? 10 : 11,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: isSmallScreen ? 9 : 10,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+      child: AppCard(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: color, size: 20),
+            const SizedBox(height: AppSpacing.sm),
+            Text(value, style: theme.textTheme.headlineMedium),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              title,
+              style: theme.textTheme.titleSmall,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-          ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: semantics.textSecondary,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildBroadcastSection(BuildContext context, bool isDark) {
+  Widget _buildBroadcastSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
-          children: [
-            Icon(Icons.campaign_rounded, color: AppColors.warning, size: 20),
-            SizedBox(width: 8),
-            Text(
-              'Official Campus Broadcasts',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
+        const SectionHeader(title: 'Announcements'),
+        const SizedBox(height: AppSpacing.md),
         ..._broadcasts.take(3).map((b) {
           final title = (b['title'] ?? 'Announcement').toString();
           final content = (b['content'] ?? b['message'] ?? '').toString();
           final date = (b['created_at'] ?? '').toString();
           final dateLabel = date.length > 10 ? date.substring(0, 10) : date;
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: AppColors.warning.withValues(alpha: 0.35),
-                width: 1.2,
-              ),
-            ),
-            color: isDark ? AppColors.darkSurfaceContainerLow : Colors.white,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
+          return Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: AppCard(
+              borderColor: semantics.warning.withValues(alpha: 0.4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Expanded(
                         child: Text(
                           title,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                          style: theme.textTheme.titleSmall,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (dateLabel.isNotEmpty)
+                      if (dateLabel.isNotEmpty) ...[
+                        const SizedBox(width: AppSpacing.sm),
                         Text(
                           dateLabel,
-                          style: const TextStyle(fontSize: 10, color: AppColors.lightTextSecondary),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: semantics.textSecondary,
+                          ),
                         ),
+                      ],
                     ],
                   ),
                   if (content.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: AppSpacing.xs),
                     Text(
                       content,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                        height: 1.35,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: semantics.textSecondary,
                       ),
                     ),
                   ],

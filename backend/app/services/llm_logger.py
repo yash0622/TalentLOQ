@@ -4,12 +4,11 @@ from typing import Optional
 
 logger = logging.getLogger("talentloq.llm")
 
-_call_counter = 0
 
 def reset_llm_counter() -> None:
-    """Resets call counter at the start of a request flow."""
-    global _call_counter
-    _call_counter = 0
+    """Compatibility no-op (counter state is no longer mutated globally across async requests)."""
+    return None
+
 
 def log_llm_usage(
     provider: str,
@@ -20,24 +19,8 @@ def log_llm_usage(
     call_index: Optional[int] = None,
     latency_ms: Optional[float] = None,
 ) -> None:
-    """
-    Logs terminal token usage in the exact format required:
-    [LLM]
-    Provider: <provider name>
-    Model: <model name>
-    Input Tokens: <input token count>
-    Output Tokens: <output token count>
-    Total Tokens: <total token count>
-    """
-    global _call_counter
-    _call_counter += 1
-
-    if call_index is not None:
-        tag = f"[LLM {call_index}]"
-    elif _call_counter > 1:
-        tag = f"[LLM {_call_counter}]"
-    else:
-        tag = "[LLM]"
+    """Logs token usage cleanly without mutating global async state."""
+    tag = f"[LLM {call_index}]" if call_index is not None else "[LLM]"
 
     tot = total_tokens if (total_tokens is not None and total_tokens > 0) else (input_tokens + output_tokens)
 

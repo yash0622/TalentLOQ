@@ -96,28 +96,23 @@ async def notify_on_publish(listing_id: str, target_audience: str = "all") -> Di
     body = f"{company_name} is hiring for {job_role}! Min CGPA Cutoff: {cgpa_cutoff}. Check details and apply now."
 
     for st in target_students:
-        student_id = st.get("student_id") or st.get("user_id")
+        canonical_uid = st.get("user_id") or st.get("student_id")
+        if not canonical_uid:
+            continue
         email = st.get("email", "student@talentloq.edu")
-        fcm_token = (await _resolve_fcm_token(st, student_id)) or "fcm-device-token-mock"
-
-        send_fcm_push_notification(
-            fcm_token=fcm_token,
-            title=title,
-            body=body,
-            data={"listing_id": listing_id, "type": "company_published"},
-        )
-        send_smtp_email(to_email=email, subject=title, body_text=body)
 
         notification_doc = {
             "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-            "recipient_id": student_id,
+            "user_id": canonical_uid,
+            "recipient_id": canonical_uid,
             "recipient_email": email,
-            "type": "COMPANY_DRIVE_PUBLISHED",
+            "type": "drive_published",
             "title": title,
             "body": body,
+            "data": {"listing_id": listing_id, "drive_id": listing_id, "entity_id": listing_id, "type": "drive_published"},
             "listing_id": listing_id,
             "company_name": company_name,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(timezone.utc),
             "read": False,
         }
         try:
@@ -129,7 +124,15 @@ async def notify_on_publish(listing_id: str, target_audience: str = "all") -> Di
     try:
         import asyncio
         from app.services.push_notification_service import _dispatch_push_worker
-        target_ids = [st.get("student_id") or st.get("user_id") for st in target_students if (st.get("student_id") or st.get("user_id"))]
+        target_ids = list(
+            dict.fromkeys(
+                [
+                    st.get("user_id") or st.get("student_id")
+                    for st in target_students
+                    if (st.get("user_id") or st.get("student_id"))
+                ]
+            )
+        )
         if target_ids:
             asyncio.create_task(
                 _dispatch_push_worker(
@@ -185,36 +188,53 @@ async def notify_on_schedule_change(listing_id: str) -> Dict[str, Any]:
         f"• Venue: {new_venue}"
     )
 
+    target_ids: list = []
     for app_rec in applicant_records:
         student_id = app_rec.get("student_id")
         # Get student contact info
         student = await students_collection.find_one({"student_id": student_id}) or await users_collection.find_one({"user_id": student_id})
+        canonical_uid = (student.get("user_id") if student else None) or student_id
         email = student.get("email", "student@talentloq.edu") if student else "student@talentloq.edu"
-        fcm_token = (await _resolve_fcm_token(student, student_id)) or "fcm-token-mock"
-
-        send_fcm_push_notification(
-            fcm_token=fcm_token,
-            title=title,
-            body=body,
-            data={"listing_id": listing_id, "type": "interview_schedule_change"},
-        )
-        send_smtp_email(to_email=email, subject=title, body_text=body)
+        if canonical_uid:
+            target_ids.append(canonical_uid)
 
         notification_doc = {
             "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-            "recipient_id": student_id,
+            "user_id": canonical_uid,
+            "recipient_id": canonical_uid,
             "recipient_email": email,
-            "type": "INTERVIEW_SCHEDULE_UPDATED",
+            "type": "deadline_reminder",
             "title": title,
             "body": body,
+            "data": {"listing_id": listing_id, "entity_id": listing_id, "type": "deadline_reminder"},
             "listing_id": listing_id,
             "interview_datetime": new_datetime,
             "interview_venue": new_venue,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(timezone.utc),
             "read": False,
         }
         await notifications_collection.insert_one(notification_doc)
         notified_count += 1
+
+    try:
+        import asyncio
+        from app.services.push_notification_service import _dispatch_push_worker
+        unique_ids = list(dict.fromkeys(target_ids))
+        if unique_ids:
+            asyncio.create_task(
+                _dispatch_push_worker(
+                    unique_ids,
+                    title,
+                    body,
+                    {
+                        "listing_id": listing_id,
+                        "entity_id": listing_id,
+                        "type": "deadline_reminder",
+                    },
+                )
+            )
+    except Exception as e:
+        logger.debug(f"Failed to dispatch background push in notify_on_schedule_change: {e}")
 
     logger.info(f"notify_on_schedule_change finished for listing '{listing_id}': notified {notified_count} applicants")
     return {
@@ -240,8 +260,8 @@ async def notify_on_round_advance(
     company_name = drive.get("company_name", "Company Drive") if drive else "Company Drive"
 
     student = await students_collection.find_one({"student_id": student_id}) or await users_collection.find_one({"user_id": student_id})
+    canonical_uid = (student.get("user_id") if student else None) or student_id
     email = student.get("email", "student@talentloq.edu") if student else "student@talentloq.edu"
-    fcm_token = (await _resolve_fcm_token(student, student_id)) or "fcm-token-mock"
 
     if result == "pass" and final_outcome == "selected":
         title = f"Offer Selection: {company_name}!"
@@ -256,27 +276,23 @@ async def notify_on_round_advance(
     if custom_message and custom_message.strip():
         body += f"\n\nRecruiter Note: {custom_message.strip()}"
 
-    send_fcm_push_notification(
-        fcm_token=fcm_token,
-        title=title,
-        body=body,
-        data={"drive_id": drive_id, "type": "round_outcome", "result": result, "final_outcome": final_outcome},
-    )
-    send_smtp_email(to_email=email, subject=title, body_text=body)
+    notif_type = "offer" if (result == "pass" and final_outcome == "selected") else "round_outcome"
 
     notification_doc = {
         "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-        "recipient_id": student_id,
+        "user_id": canonical_uid,
+        "recipient_id": canonical_uid,
         "recipient_email": email,
-        "type": "SELECTION_ROUND_OUTCOME",
+        "type": notif_type,
         "title": title,
         "body": body,
+        "data": {"drive_id": drive_id, "entity_id": drive_id, "type": notif_type},
         "drive_id": drive_id,
         "round_number": round_number,
         "round_name": round_name,
         "result": result,
         "final_outcome": final_outcome,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(timezone.utc),
         "read": False,
     }
     try:
@@ -289,7 +305,7 @@ async def notify_on_round_advance(
         "message_id": f"msg_{uuid.uuid4().hex[:12]}",
         "sender_id": "recruiter",
         "sender_name": f"{company_name} Placement Team",
-        "recipient_id": student_id,
+        "recipient_id": canonical_uid,
         "recipient_name": student.get("full_name", "Student") if student else "Student",
         "text": body,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -304,10 +320,9 @@ async def notify_on_round_advance(
     try:
         import asyncio
         from app.services.push_notification_service import _dispatch_push_worker
-        notif_type = "offer" if (result == "pass" and final_outcome == "selected") else "round_outcome"
         asyncio.create_task(
             _dispatch_push_worker(
-                [student_id],
+                [canonical_uid],
                 title,
                 body,
                 {

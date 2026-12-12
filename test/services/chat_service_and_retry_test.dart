@@ -102,9 +102,9 @@ void main() {
 
         await expectLater(
           service.sendMessage(
-            recipientId: 'ai_bot',
+            recipientId: 'recruiter_ai_bot',
             text: 'hello',
-            conversationId: 'ai_bot',
+            conversationId: 'recruiter_ai_bot',
           ),
           throwsA(
             predicate(

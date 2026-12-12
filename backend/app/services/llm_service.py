@@ -2,7 +2,7 @@ import os
 import time
 import asyncio
 import logging
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, cast
 from dotenv import load_dotenv
 from app.services.llm_logger import log_llm_usage
 
@@ -10,7 +10,7 @@ load_dotenv()
 
 logger = logging.getLogger("talentloq.llm")
 
-FREE_GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]
+FREE_GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
 FREE_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
 FREE_MISTRAL_MODELS = ["open-mistral-7b", "mistral-small-latest"]
 FREE_OPENROUTER_MODELS = [
@@ -146,16 +146,22 @@ class LLMService:
         start_time: float,
         fallback_used: bool,
         errors: List[str],
+        response_format: Optional[Dict[str, str]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Shared runner for OpenAI-compatible free providers (Groq, OpenRouter, Hugging Face)."""
         for model_name in models:
             try:
+                req_kwargs: Dict[str, Any] = {
+                    "model": model_name,
+                    "messages": chat_msgs,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                }
+                if response_format and provider != "huggingface":
+                    req_kwargs["response_format"] = response_format
                 res = await asyncio.to_thread(
                     client.chat.completions.create,
-                    model=model_name,
-                    messages=chat_msgs,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
+                    **req_kwargs,
                 )
                 text = (res.choices[0].message.content or "").strip()
                 usage = getattr(res, "usage", None)
@@ -185,11 +191,12 @@ class LLMService:
         max_tokens: int = 500,
         messages: Optional[List[Dict[str, str]]] = None,
         temperature: float = 0.2,
+        response_format: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """
         Executes generation strictly through free models across available providers.
         Priority: Groq (Free) -> Gemini (Free) -> Mistral (Free) -> OpenRouter (:free) -> Hugging Face.
-        Supports multi-turn chat messages when provided.
+        Supports multi-turn chat messages and optional structured JSON output when provided.
         """
         errors: List[str] = []
         start_time = time.perf_counter()
@@ -198,7 +205,16 @@ class LLMService:
         # 1. Try Groq Free Tier
         if self.groq_client:
             out = await self._try_openai_compat(
-                self.groq_client, "groq", FREE_GROQ_MODELS, chat_msgs, max_tokens, temperature, start_time, False, errors
+                self.groq_client,
+                "groq",
+                FREE_GROQ_MODELS,
+                chat_msgs,
+                max_tokens,
+                temperature,
+                start_time,
+                False,
+                errors,
+                response_format=response_format,
             )
             if out is not None:
                 return out
@@ -208,6 +224,7 @@ class LLMService:
             sys_parts = [m["content"] for m in chat_msgs if m.get("role") == "system" and m.get("content")]
             sys_inst = "\n\n".join(sys_parts) if sys_parts else None
             convo = [m for m in chat_msgs if m.get("role") != "system"]
+            json_mode = isinstance(response_format, dict) and response_format.get("type") == "json_object"
             try:
                 from google.genai import types as genai_types
                 gem_contents = [
@@ -217,18 +234,21 @@ class LLMService:
                     )
                     for m in convo
                 ] or prompt
-                gem_cfg = genai_types.GenerateContentConfig(
-                    system_instruction=sys_inst,
-                    temperature=temperature,
-                    max_output_tokens=max_tokens,
-                )
+                cfg_kwargs: Dict[str, Any] = {
+                    "system_instruction": sys_inst,
+                    "temperature": temperature,
+                    "max_output_tokens": max_tokens,
+                }
+                if json_mode:
+                    cfg_kwargs["response_mime_type"] = "application/json"
+                gem_cfg = genai_types.GenerateContentConfig(**cfg_kwargs)
             except Exception:
                 gem_contents = "\n\n".join(f"{m.get('role', 'user').capitalize()}: {m.get('content', '')}" for m in convo) or prompt
                 gem_cfg = None
 
             for model_name in FREE_GEMINI_MODELS:
                 try:
-                    kwargs = {"model": model_name, "contents": gem_contents}
+                    kwargs: Dict[str, Any] = {"model": model_name, "contents": gem_contents}
                     if gem_cfg is not None:
                         kwargs["config"] = gem_cfg
                     res = await asyncio.to_thread(self.gemini_client.models.generate_content, **kwargs)
@@ -257,12 +277,17 @@ class LLMService:
         if self.mistral_client:
             for model_name in FREE_MISTRAL_MODELS:
                 try:
+                    mistral_kwargs: Dict[str, Any] = {
+                        "model": model_name,
+                        "messages": chat_msgs,
+                        "max_tokens": max_tokens,
+                        "temperature": temperature,
+                    }
+                    if response_format:
+                        mistral_kwargs["response_format"] = response_format
                     res = await asyncio.to_thread(
                         self.mistral_client.chat.complete,
-                        model=model_name,
-                        messages=chat_msgs,
-                        max_tokens=max_tokens,
-                        temperature=temperature,
+                        **mistral_kwargs,
                     )
                     text = (res.choices[0].message.content or "").strip()
                     usage = getattr(res, "usage", None)
@@ -292,7 +317,16 @@ class LLMService:
         ]:
             if client_obj:
                 out = await self._try_openai_compat(
-                    client_obj, prov_name, model_list, chat_msgs, max_tokens, temperature, start_time, True, errors
+                    client_obj,
+                    prov_name,
+                    model_list,
+                    chat_msgs,
+                    max_tokens,
+                    temperature,
+                    start_time,
+                    True,
+                    errors,
+                    response_format=response_format,
                 )
                 if out is not None:
                     return out
@@ -320,23 +354,49 @@ class LLMService:
         chat_msgs = self._build_messages(prompt, system_prompt, messages)
 
         if self.groq_client:
+            groq_client = self.groq_client
+            loop = asyncio.get_running_loop()
             for model_name in FREE_GROQ_MODELS:
+                queue: asyncio.Queue[Any] = asyncio.Queue()
+
+                def _consume_sync_stream(target_model: str = model_name, target_queue: asyncio.Queue[Any] = queue) -> None:
+                    try:
+                        stream = groq_client.chat.completions.create(
+                            model=target_model,
+                            messages=cast(Any, chat_msgs),
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            stream=True,
+                        )
+                        for chunk in stream:
+                            delta = chunk.choices[0].delta.content if (chunk.choices and chunk.choices[0].delta) else ""
+                            if delta:
+                                loop.call_soon_threadsafe(target_queue.put_nowait, delta)
+                    except Exception as exc:
+                        loop.call_soon_threadsafe(target_queue.put_nowait, exc)
+                    finally:
+                        loop.call_soon_threadsafe(target_queue.put_nowait, None)
+
+                worker = asyncio.create_task(asyncio.to_thread(_consume_sync_stream))
+                emitted = False
                 try:
-                    stream = await asyncio.to_thread(
-                        self.groq_client.chat.completions.create,
-                        model=model_name,
-                        messages=chat_msgs,
-                        max_tokens=max_tokens,
-                        temperature=temperature,
-                        stream=True,
-                    )
-                    for chunk in stream:
-                        delta = chunk.choices[0].delta.content if (chunk.choices and chunk.choices[0].delta) else ""
-                        if delta:
-                            yield delta
-                    return
+                    while True:
+                        item = await queue.get()
+                        if item is None:
+                            break
+                        if isinstance(item, Exception):
+                            raise item
+                        emitted = True
+                        yield item
+                    await worker
+                    if emitted:
+                        return
                 except Exception as e:
+                    if not worker.done():
+                        await asyncio.gather(worker, return_exceptions=True)
                     logger.warning(f"Groq stream {model_name} failed: {e}")
+                    if emitted:
+                        return
 
         res = await self.generate(
             prompt=prompt, system_prompt=system_prompt, max_tokens=max_tokens, messages=messages, temperature=temperature

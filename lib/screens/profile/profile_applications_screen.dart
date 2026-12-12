@@ -1,20 +1,21 @@
 import 'package:dio/dio.dart';
-
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/navigation/app_route.dart';
-import 'edit_profile_screen.dart';
-import 'document_verification_screen.dart';
+import '../../models/models.dart';
+import '../../network/api_client.dart';
+import '../../services/token_storage_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/jwt_decoder_util.dart';
+import '../../widgets/app_ui.dart';
+import '../../widgets/permission_dialogs.dart';
+import '../../widgets/skeleton_widgets.dart';
 import '../info/about_us_screen.dart';
 import '../info/privacy_policy_screen.dart';
 import '../info/terms_conditions_screen.dart';
-import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../models/models.dart';
-import '../../theme/app_colors.dart';
-import '../../services/token_storage_service.dart';
-import '../../widgets/skeleton_widgets.dart';
-import '../../widgets/permission_dialogs.dart';
-import '../../utils/jwt_decoder_util.dart';
-import '../../network/api_client.dart';
+import 'document_verification_screen.dart';
+import 'edit_profile_screen.dart';
 
 class ProfileApplicationsScreen extends StatefulWidget {
   final Function(Job) onSelectJob;
@@ -22,16 +23,19 @@ class ProfileApplicationsScreen extends StatefulWidget {
   const ProfileApplicationsScreen({super.key, required this.onSelectJob});
 
   @override
-  State<ProfileApplicationsScreen> createState() => _ProfileApplicationsScreenState();
+  State<ProfileApplicationsScreen> createState() =>
+      _ProfileApplicationsScreenState();
 }
 
 class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
   final TokenStorageService _tokenStorage = TokenStorageService();
 
   bool _isLoading = true;
+  String? _loadError;
 
   String _studentEmail = '';
   String _fullName = '';
+  String _university = '';
   String _education = '';
   double _cgpa = 0.0;
   int _activeBacklogs = 0;
@@ -66,121 +70,166 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     _loadProfile();
   }
 
+  String _deriveNameFromEmail(String email) {
+    if (email.isEmpty || !email.contains('@')) return '';
+    final prefix = email.split('@')[0];
+    return prefix
+        .replaceAll('.', ' ')
+        .replaceAll('_', ' ')
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
+        .join(' ');
+  }
+
   Future<void> _loadProfile() async {
-    // 1. Instant local cache load (Stale-While-Revalidate pattern)
+    setState(() => _loadError = null);
+
     try {
       final profile = await _tokenStorage.getStudentProfile();
       final accessToken = await _tokenStorage.getAccessToken();
 
-      String localEmail = profile['email'] as String? ?? '';
+      var localEmail = profile['email'] as String? ?? '';
       if (localEmail.isEmpty && accessToken != null) {
         localEmail = JwtDecoderUtil.getUserIdFromToken(accessToken) ?? '';
       }
-      String localFullName = profile['full_name'] as String? ?? profile['fullName'] as String? ?? '';
-      if (localFullName.isEmpty && localEmail.isNotEmpty) {
-        final prefix = localEmail.split('@')[0];
-        localFullName = prefix
-            .replaceAll('.', ' ')
-            .replaceAll('_', ' ')
-            .split(' ')
-            .where((w) => w.isNotEmpty)
-            .map((w) => '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
-            .join(' ');
+      var localFullName =
+          profile['full_name'] as String? ??
+          profile['fullName'] as String? ??
+          '';
+      if (localFullName.isEmpty) {
+        localFullName = _deriveNameFromEmail(localEmail);
       }
-      if (localFullName.isEmpty) localFullName = 'Student Candidate';
 
       if (mounted && localEmail.isNotEmpty) {
         setState(() {
           _studentEmail = localEmail;
           _fullName = localFullName;
+          _university = (profile['university'] ?? '').toString();
           _education = profile['education'] as String? ?? '';
-          _cgpa = (profile['cgpa'] is num) ? (profile['cgpa'] as num).toDouble() : 0.0;
-          _activeBacklogs = (profile['active_backlogs'] is num) ? (profile['active_backlogs'] as num).toInt() : 0;
-          _closedBacklogs = (profile['closed_backlogs'] is num) ? (profile['closed_backlogs'] as num).toInt() : 0;
+          _cgpa = (profile['cgpa'] is num)
+              ? (profile['cgpa'] as num).toDouble()
+              : 0.0;
+          _activeBacklogs = (profile['active_backlogs'] is num)
+              ? (profile['active_backlogs'] as num).toInt()
+              : 0;
+          _closedBacklogs = (profile['closed_backlogs'] is num)
+              ? (profile['closed_backlogs'] as num).toInt()
+              : 0;
           if (profile['skills'] is List) {
             _skills = List<String>.from(profile['skills'] as List);
           }
-          _isLoading = false; // Render cached data immediately
+          _isLoading = false;
         });
       }
     } catch (_) {}
 
-    // 2. Parallel network refresh
     try {
+      var networkFailed = false;
       Map<String, dynamic> remoteProfile = {};
       Map<String, dynamic> verificationState = {};
 
-      try {
-        final responses = await Future.wait([
-          ApiClient.instance.dio.get('/auth/me').catchError((_) => Response(requestOptions: RequestOptions(), statusCode: 500)),
-          ApiClient.instance.dio.get('/documents/profile/verification-state').catchError((_) => Response(requestOptions: RequestOptions(), statusCode: 500)),
-        ]);
+      final responses = await Future.wait([
+        ApiClient.instance.dio
+            .get('/auth/me')
+            .catchError(
+              (_) => Response(requestOptions: RequestOptions(), statusCode: 500),
+            ),
+        ApiClient.instance.dio
+            .get('/documents/profile/verification-state')
+            .catchError(
+              (_) => Response(requestOptions: RequestOptions(), statusCode: 500),
+            ),
+      ]);
 
-        if (responses[0].statusCode == 200 && responses[0].data is Map) {
-          remoteProfile = Map<String, dynamic>.from(responses[0].data as Map);
-        }
-        if (responses[1].statusCode == 200 && responses[1].data is Map) {
-          verificationState = Map<String, dynamic>.from(responses[1].data as Map);
-        }
-      } catch (e) {
-        debugPrint('Profile parallel fetch note: $e');
+      if (responses[0].statusCode == 200 && responses[0].data is Map) {
+        remoteProfile = Map<String, dynamic>.from(responses[0].data as Map);
+      } else {
+        networkFailed = true;
+      }
+      if (responses[1].statusCode == 200 && responses[1].data is Map) {
+        verificationState = Map<String, dynamic>.from(responses[1].data as Map);
       }
 
       final profile = await _tokenStorage.getStudentProfile();
       final accessToken = await _tokenStorage.getAccessToken();
 
-      String email = remoteProfile['email'] as String? ?? profile['email'] as String? ?? '';
+      var email =
+          remoteProfile['email'] as String? ??
+          profile['email'] as String? ??
+          '';
       if (email.isEmpty && accessToken != null) {
         email = JwtDecoderUtil.getUserIdFromToken(accessToken) ?? '';
       }
 
-      String fullName = remoteProfile['full_name'] as String? ?? profile['full_name'] as String? ?? profile['fullName'] as String? ?? '';
-      if (fullName.isEmpty && email.isNotEmpty) {
-        final prefix = email.split('@')[0];
-        fullName = prefix
-            .replaceAll('.', ' ')
-            .replaceAll('_', ' ')
-            .split(' ')
-            .where((w) => w.isNotEmpty)
-            .map((w) => '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
-            .join(' ');
-      }
-
+      var fullName =
+          remoteProfile['full_name'] as String? ??
+          profile['full_name'] as String? ??
+          profile['fullName'] as String? ??
+          '';
       if (fullName.isEmpty) {
-        fullName = 'Student Candidate';
+        fullName = _deriveNameFromEmail(email);
       }
 
-      String education = remoteProfile['education'] as String? ?? profile['education'] as String? ?? '';
-      double cgpa = (remoteProfile['cgpa'] is num)
+      final university =
+          (remoteProfile['university'] ?? profile['university'] ?? '')
+              .toString();
+
+      var education =
+          remoteProfile['education'] as String? ??
+          profile['education'] as String? ??
+          '';
+      final cgpa = (remoteProfile['cgpa'] is num)
           ? (remoteProfile['cgpa'] as num).toDouble()
-          : ((profile['cgpa'] is num) ? (profile['cgpa'] as num).toDouble() : 0.0);
-      int activeBacklogs = (remoteProfile['active_backlogs'] is num)
+          : ((profile['cgpa'] is num)
+                ? (profile['cgpa'] as num).toDouble()
+                : 0.0);
+      final activeBacklogs = (remoteProfile['active_backlogs'] is num)
           ? (remoteProfile['active_backlogs'] as num).toInt()
-          : ((profile['active_backlogs'] is num) ? (profile['active_backlogs'] as num).toInt() : 0);
-      int closedBacklogs = (remoteProfile['closed_backlogs'] is num)
+          : ((profile['active_backlogs'] is num)
+                ? (profile['active_backlogs'] as num).toInt()
+                : 0);
+      final closedBacklogs = (remoteProfile['closed_backlogs'] is num)
           ? (remoteProfile['closed_backlogs'] as num).toInt()
-          : ((profile['closed_backlogs'] is num) ? (profile['closed_backlogs'] as num).toInt() : 0);
+          : ((profile['closed_backlogs'] is num)
+                ? (profile['closed_backlogs'] as num).toInt()
+                : 0);
 
       const softKeywords = {
-        'problem solving', 'critical thinking', 'communication', 'teamwork',
-        'team leadership', 'leadership', 'collaboration', 'time management',
-        'adaptability', 'agile', 'scrum', 'creative thinking', 'decision making',
-        'interpersonal skills', 'work ethic', 'public speaking', 'analytical thinking'
+        'problem solving',
+        'critical thinking',
+        'communication',
+        'teamwork',
+        'team leadership',
+        'leadership',
+        'collaboration',
+        'time management',
+        'adaptability',
+        'agile',
+        'scrum',
+        'creative thinking',
+        'decision making',
+        'interpersonal skills',
+        'work ethic',
+        'public speaking',
+        'analytical thinking',
       };
 
-      List<String> rawSkills = [];
-      if (remoteProfile.containsKey('skills') && remoteProfile['skills'] is List) {
+      var rawSkills = <String>[];
+      if (remoteProfile['skills'] is List) {
         rawSkills = List<String>.from(remoteProfile['skills'] as List);
       } else if (profile['skills'] is List) {
         rawSkills = List<String>.from(profile['skills'] as List);
       }
 
-      List<String> techSkills = [];
-      List<String> softSkills = [];
-      if (remoteProfile.containsKey('technical_skills') && remoteProfile['technical_skills'] is List) {
-        techSkills = List<String>.from(remoteProfile['technical_skills'] as List);
+      var techSkills = <String>[];
+      var softSkills = <String>[];
+      if (remoteProfile['technical_skills'] is List) {
+        techSkills = List<String>.from(
+          remoteProfile['technical_skills'] as List,
+        );
       }
-      if (remoteProfile.containsKey('soft_skills') && remoteProfile['soft_skills'] is List) {
+      if (remoteProfile['soft_skills'] is List) {
         softSkills = List<String>.from(remoteProfile['soft_skills'] as List);
       }
       if (techSkills.isEmpty && softSkills.isEmpty && rawSkills.isNotEmpty) {
@@ -195,15 +244,15 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
         techSkills = List<String>.from(rawSkills);
       }
 
-      List<String> languages = [];
-      if (remoteProfile.containsKey('languages') && remoteProfile['languages'] is List) {
+      var languages = <String>[];
+      if (remoteProfile['languages'] is List) {
         languages = List<String>.from(remoteProfile['languages'] as List);
       }
 
-      // Sync to local storage
       await _tokenStorage.saveStudentProfile(
         email: email,
         fullName: fullName,
+        university: university,
         education: education,
         cgpa: cgpa,
         activeBacklogs: activeBacklogs,
@@ -211,46 +260,51 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
         skills: rawSkills,
       );
 
-      double? tenthPercentage = (remoteProfile['tenth_percentage'] is num)
+      final tenthPercentage = (remoteProfile['tenth_percentage'] is num)
           ? (remoteProfile['tenth_percentage'] as num).toDouble()
           : null;
-      String? tenthBoard = remoteProfile['tenth_board'] as String?;
-      int? tenthYear = (remoteProfile['tenth_passing_year'] is num)
+      final tenthBoard = remoteProfile['tenth_board'] as String?;
+      final tenthYear = (remoteProfile['tenth_passing_year'] is num)
           ? (remoteProfile['tenth_passing_year'] as num).toInt()
           : null;
 
-      double? twelfthPercentage = (remoteProfile['twelfth_percentage'] is num)
+      final twelfthPercentage = (remoteProfile['twelfth_percentage'] is num)
           ? (remoteProfile['twelfth_percentage'] as num).toDouble()
           : null;
-      double? diplomaCgpa = (remoteProfile['diploma_cgpa'] is num)
+      final diplomaCgpa = (remoteProfile['diploma_cgpa'] is num)
           ? (remoteProfile['diploma_cgpa'] as num).toDouble()
           : null;
-      String? twelfthBoard = remoteProfile['twelfth_board'] as String?;
+      final twelfthBoard = remoteProfile['twelfth_board'] as String?;
 
       final branch = remoteProfile['branch'] as String?;
       final course = remoteProfile['course'] as String? ?? 'B.Tech';
-      if (education.isEmpty || education == 'Pending Document Verification' || education == 'Not Specified') {
+      if (education.isEmpty ||
+          education == 'Pending Document Verification' ||
+          education == 'Not Specified') {
         if (branch != null && branch.isNotEmpty) {
           education = '$course - $branch';
-        } else {
-          education = 'B.Tech - Computer Science & Engineering';
         }
       }
 
-      final verifiedFields = remoteProfile['verified_fields'] as Map<String, dynamic>? ?? {};
+      final verifiedFields =
+          remoteProfile['verified_fields'] as Map<String, dynamic>? ?? {};
       final isTenthVerified = verifiedFields.containsKey('tenth_percentage');
-      final isTwelfthVerified = verifiedFields.containsKey('twelfth_percentage') || verifiedFields.containsKey('diploma_cgpa');
+      final isTwelfthVerified =
+          verifiedFields.containsKey('twelfth_percentage') ||
+          verifiedFields.containsKey('diploma_cgpa');
       final isCgpaVerified = verifiedFields.containsKey('CGPA');
 
-      bool hasResume = remoteProfile['has_resume'] == true;
-      if (remoteProfile['documents'] is Map && remoteProfile['documents']['resume'] != null) {
+      var hasResume = remoteProfile['has_resume'] == true;
+      if (remoteProfile['documents'] is Map &&
+          remoteProfile['documents']['resume'] != null) {
         hasResume = true;
       }
-      if (verificationState['documents_summary'] is Map && verificationState['documents_summary']['resume'] != null) {
+      if (verificationState['documents_summary'] is Map &&
+          verificationState['documents_summary']['resume'] != null) {
         hasResume = true;
       }
 
-      Map<String, String> socialLinks = {};
+      final socialLinks = <String, String>{};
       if (hasResume) {
         if (remoteProfile['social_links'] is Map) {
           (remoteProfile['social_links'] as Map).forEach((k, v) {
@@ -259,51 +313,56 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
             }
           });
         }
-        if (remoteProfile['linkedin_url'] != null && !socialLinks.containsKey('linkedin')) {
-          final s = remoteProfile['linkedin_url'].toString().trim();
-          if (s.isNotEmpty) socialLinks['linkedin'] = s;
-        }
-        if (remoteProfile['github_url'] != null && !socialLinks.containsKey('github')) {
-          final s = remoteProfile['github_url'].toString().trim();
-          if (s.isNotEmpty) socialLinks['github'] = s;
-        }
-        if (remoteProfile['leetcode_url'] != null && !socialLinks.containsKey('leetcode')) {
-          final s = remoteProfile['leetcode_url'].toString().trim();
-          if (s.isNotEmpty) socialLinks['leetcode'] = s;
-        }
-        if (remoteProfile['portfolio_url'] != null && !socialLinks.containsKey('portfolio')) {
-          final s = remoteProfile['portfolio_url'].toString().trim();
-          if (s.isNotEmpty) socialLinks['portfolio'] = s;
+        for (final key in ['linkedin', 'github', 'leetcode', 'portfolio']) {
+          final v = remoteProfile['${key}_url'];
+          if (v != null &&
+              v.toString().trim().isNotEmpty &&
+              !socialLinks.containsKey(key)) {
+            socialLinks[key] = v.toString().trim();
+          }
         }
       }
 
-      int internshipCount = (remoteProfile['internship_count'] is num)
+      var internshipCount = (remoteProfile['internship_count'] is num)
           ? (remoteProfile['internship_count'] as num).toInt()
           : 0;
-      List<dynamic> internships = (remoteProfile['internships'] is List)
+      final internships = (remoteProfile['internships'] is List)
           ? remoteProfile['internships'] as List
-          : [];
+          : <dynamic>[];
       if (internships.isNotEmpty) {
         internshipCount = internships.length;
       } else if (internshipCount > 10) {
         internshipCount = 1;
       }
 
-      final noiseRegex = RegExp(r'^(?:\d{4}|\d+\+|[0-9]+|january|february|march|april|may|june|july|august|september|october|november|december|intern|trainee|developer|engineer|technology|solutions|services|across|resolved|reusable|bugs|layout|team|projects?)$', caseSensitive: false);
-      techSkills = techSkills.where((s) => !noiseRegex.hasMatch(s.trim()) && !s.contains(RegExp(r'\d{4}')) && s.trim().length > 1).toList();
-      List<String> deploymentSkills = [];
-      if (remoteProfile['deployment_skills'] is List) {
-        deploymentSkills = List<String>.from(remoteProfile['deployment_skills'] as List);
-      }
+      final noiseRegex = RegExp(
+        r'^(?:\d{4}|\d+\+|[0-9]+|january|february|march|april|may|june|july|august|september|october|november|december|intern|trainee|developer|engineer|technology|solutions|services|across|resolved|reusable|bugs|layout|team|projects?)$',
+        caseSensitive: false,
+      );
+      techSkills = techSkills
+          .where(
+            (s) =>
+                !noiseRegex.hasMatch(s.trim()) &&
+                !s.contains(RegExp(r'\d{4}')) &&
+                s.trim().length > 1,
+          )
+          .toList();
 
-      int? resumeScore = (remoteProfile['resume_score'] is num)
+      final deploymentSkills = (remoteProfile['deployment_skills'] is List)
+          ? List<String>.from(remoteProfile['deployment_skills'] as List)
+          : <String>[];
+
+      final resumeScore = (remoteProfile['resume_score'] is num)
           ? (remoteProfile['resume_score'] as num).toInt()
-          : ((profile['resume_score'] is num) ? (profile['resume_score'] as num).toInt() : null);
+          : ((profile['resume_score'] is num)
+                ? (profile['resume_score'] as num).toInt()
+                : null);
 
       if (mounted) {
         setState(() {
           _studentEmail = email;
           _fullName = fullName;
+          _university = university;
           _education = education;
           _cgpa = cgpa;
           _activeBacklogs = activeBacklogs;
@@ -315,8 +374,11 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
           _internshipCount = internshipCount;
           _internships = internships;
           _deploymentSkills = deploymentSkills;
-          _verifiedFieldsMap = verificationState['document_verified_fields'] is Map
-              ? Map<String, dynamic>.from(verificationState['document_verified_fields'] as Map)
+          _verifiedFieldsMap =
+              verificationState['document_verified_fields'] is Map
+              ? Map<String, dynamic>.from(
+                  verificationState['document_verified_fields'] as Map,
+                )
               : {};
           _tenthPercentage = tenthPercentage;
           _tenthBoard = tenthBoard;
@@ -330,19 +392,25 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
           _hasResume = hasResume;
           _socialLinks = socialLinks;
           _resumeScore = resumeScore;
+          if (networkFailed && email.isEmpty) {
+            _loadError =
+                'Could not load your profile. Check your connection and try again.';
+          }
         });
       }
-    } catch (e) {
-      debugPrint('Error loading profile: $e');
+    } catch (_) {
+      if (mounted && _studentEmail.isEmpty) {
+        setState(() {
+          _loadError =
+              'Could not load your profile. Check your connection and try again.';
+        });
+      }
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
-
 
   Future<void> _openPlatformUrl(
     String rawUrl, {
@@ -366,11 +434,11 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
       } else {
         await launchUrl(uri);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not open link: $rawUrl'),
+            content: Text('Could not open $appName.'),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -378,106 +446,47 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     }
   }
 
-  Widget _buildPlatformChip(String platform, String url, bool isDark) {
+  Widget _buildPlatformChip(String platform, String url) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final visuals = _getPlatformVisuals(platform, isDark);
     final label = visuals.$1;
-    final dynamic icon = visuals.$2;
+    final icon = visuals.$2;
     final color = visuals.$3;
     final bg = visuals.$4;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => _openPlatformUrl(
-          url,
-          appName: label,
-          icon: icon is IconData ? icon : null,
-          brandColor: color,
-        ),
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: color.withValues(alpha: 0.35),
-              width: 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: color,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(Icons.arrow_outward_rounded, size: 11, color: color.withValues(alpha: 0.7)),
-            ],
-          ),
-        ),
-      ),
+    return ActionChip(
+      avatar: Icon(icon, size: 16, color: color),
+      label: Text(label, style: TextStyle(color: color)),
+      backgroundColor: bg,
+      side: BorderSide(color: color.withValues(alpha: 0.35)),
+      onPressed: () =>
+          _openPlatformUrl(url, appName: label, icon: icon, brandColor: color),
     );
   }
 
-  Widget _buildResumeScoreChip(bool isDark) {
+  Widget _buildResumeScoreChip() {
     final score = _resumeScore;
     if (score == null) return const SizedBox.shrink();
 
-    final Color color;
-    if (score >= 80) {
-      color = const Color(0xFF16A34A);
-    } else if (score >= 60) {
-      color = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-    } else {
-      color = AppColors.warning;
-    }
+    final scheme = Theme.of(context).colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final Color color = score >= 80
+        ? semantics.success
+        : score >= 60
+        ? scheme.primary
+        : semantics.warning;
+    final Color bg = score >= 80
+        ? semantics.successBg
+        : score >= 60
+        ? scheme.primaryContainer
+        : semantics.warningBg;
 
-    final bg = color.withValues(alpha: isDark ? 0.18 : 0.09);
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: _showResumeScoreBottomSheet,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: color.withValues(alpha: 0.35),
-              width: 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.analytics_rounded, size: 14, color: color),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'ATS Resume Score: $score%',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(Icons.info_outline_rounded, size: 11, color: color.withValues(alpha: 0.7)),
-            ],
-          ),
-        ),
-      ),
+    return ActionChip(
+      avatar: Icon(Icons.analytics_rounded, size: 16, color: color),
+      label: Text('Resume score $score%', style: TextStyle(color: color)),
+      backgroundColor: bg,
+      side: BorderSide(color: color.withValues(alpha: 0.35)),
+      onPressed: _showResumeScoreBottomSheet,
     );
   }
 
@@ -488,176 +497,134 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     if (!mounted) return;
 
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
     AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: false,
-      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      isScrollControlled: true,
+      backgroundColor: scheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         final details = _resumeScoreDetails;
         if (details == null) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.white24 : Colors.black12,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _SheetHandle(color: scheme.outlineVariant),
+                  const SizedBox(height: AppSpacing.xl),
+                  const EmptyState(
+                    icon: Icons.analytics_outlined,
+                    message: 'Resume score details unavailable',
+                    subtitle: 'Upload a resume to view breakdown metrics.',
                   ),
-                ),
-                const SizedBox(height: 24),
-                Icon(Icons.analytics_outlined, size: 36, color: isDark ? Colors.white38 : Colors.black38),
-                const SizedBox(height: 12),
-                Text(
-                  'Resume score details unavailable',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: isDark ? Colors.white70 : Colors.black54,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
+                  const SizedBox(height: AppSpacing.lg),
+                  AppButton.primary(
+                    label: 'Close',
                     onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('Close', style: TextStyle(fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.lightPrimary,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         }
 
-        final score = (_resumeScore ?? (details['score'] as num?)?.toInt()) ?? 0;
+        final score =
+            (_resumeScore ?? (details['score'] as num?)?.toInt()) ?? 0;
         final formatScore = (details['format_score'] as num?)?.toInt();
         final metricCount = (details['metric_count'] as num?)?.toInt();
-        final actionVerbsCount = (details['action_verbs_count'] as num?)?.toInt();
+        final actionVerbsCount = (details['action_verbs_count'] as num?)
+            ?.toInt();
         final skillsCount = (details['skills_count'] as num?)?.toInt();
-        final tier = details['tier']?.toString() ?? (score >= 80 ? 'EXCELLENT' : (score >= 60 ? 'STRONG' : (score >= 50 ? 'GOOD' : 'NEEDS WORK')));
+        final tier =
+            details['tier']?.toString() ??
+            (score >= 80
+                ? 'Excellent'
+                : (score >= 60 ? 'Strong' : (score >= 50 ? 'Good' : 'Fair')));
 
-        final Color tierColor;
-        if (score >= 80) {
-          tierColor = const Color(0xFF16A34A);
-        } else if (score >= 60) {
-          tierColor = isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-        } else {
-          tierColor = AppColors.warning;
-        }
+        final Color tierColor = score >= 80
+            ? semantics.success
+            : score >= 60
+            ? scheme.primary
+            : semantics.warning;
+        final Color tierBg = score >= 80
+            ? semantics.successBg
+            : score >= 60
+            ? scheme.primaryContainer
+            : semantics.warningBg;
 
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black12,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: tierColor.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(Icons.analytics_rounded, color: tierColor, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Resume ATS Score',
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: tierColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '$score% · $tier',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: tierColor,
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: _SheetHandle(color: scheme.outlineVariant)),
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    Icon(Icons.analytics_rounded, color: tierColor),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Resume score',
+                        style: theme.textTheme.titleLarge,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
+                    AppStatusBadge(
+                      label: '$score% · $tier',
+                      foregroundColor: tierColor,
+                      backgroundColor: tierBg,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                LinearProgressIndicator(
                   value: (score / 100.0).clamp(0.0, 1.0),
                   minHeight: 8,
-                  backgroundColor: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                  borderRadius: BorderRadius.circular(AppSpacing.xs),
+                  backgroundColor: scheme.outlineVariant,
                   valueColor: AlwaysStoppedAnimation<Color>(tierColor),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Divider(height: 1, color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-              const SizedBox(height: 14),
-              _buildProvenanceRow('ATS Format Health', formatScore != null ? '$formatScore / 100' : 'Unavailable', Icons.rule_folder_rounded, isDark),
-              const SizedBox(height: 10),
-              _buildProvenanceRow('Bullet Action Verbs', actionVerbsCount != null ? '$actionVerbsCount Detected' : 'Unavailable', Icons.bolt_rounded, isDark),
-              const SizedBox(height: 10),
-              _buildProvenanceRow('Quantified Metrics', metricCount != null ? '$metricCount Unit-Bearing Impact Numbers' : 'Unavailable', Icons.tag_rounded, isDark),
-              const SizedBox(height: 10),
-              _buildProvenanceRow('Verified Skills Richness', skillsCount != null ? '$skillsCount Keywords Extracted' : 'Unavailable', Icons.psychology_rounded, isDark),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: const Text('Close', style: TextStyle(fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.lightPrimary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
+                const Divider(height: AppSpacing.xl),
+                _buildProvenanceRow(
+                  'Format score',
+                  formatScore != null ? '$formatScore / 100' : 'Unavailable',
+                  Icons.rule_folder_rounded,
                 ),
-              ),
-            ],
+                const SizedBox(height: AppSpacing.md),
+                _buildProvenanceRow(
+                  'Action verbs',
+                  actionVerbsCount != null
+                      ? '$actionVerbsCount found'
+                      : 'Unavailable',
+                  Icons.bolt_rounded,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _buildProvenanceRow(
+                  'Metrics found',
+                  metricCount != null ? '$metricCount found' : 'Unavailable',
+                  Icons.tag_rounded,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _buildProvenanceRow(
+                  'Skills matched',
+                  skillsCount != null ? '$skillsCount extracted' : 'Unavailable',
+                  Icons.psychology_rounded,
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                AppButton.primary(
+                  label: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -667,20 +634,22 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
   Future<void> _fetchResumeScoreDetails() async {
     try {
       final res = await ApiClient.instance.dio.get('/auth/resume-score');
-      if (res.statusCode == 200 && res.data is Map) {
-        if (mounted) {
-          setState(() {
-            _resumeScoreDetails = Map<String, dynamic>.from(res.data as Map);
-            if (_resumeScoreDetails!['score'] is num) {
-              _resumeScore = (_resumeScoreDetails!['score'] as num).toInt();
-            }
-          });
-        }
+      if (res.statusCode == 200 && res.data is Map && mounted) {
+        setState(() {
+          _resumeScoreDetails = Map<String, dynamic>.from(res.data as Map);
+          if (_resumeScoreDetails!['score'] is num) {
+            _resumeScore = (_resumeScoreDetails!['score'] as num).toInt();
+          }
+        });
       }
     } catch (_) {}
   }
 
-  (String, IconData, Color, Color) _getPlatformVisuals(String platform, bool isDark) {
+  (String, IconData, Color, Color) _getPlatformVisuals(
+    String platform,
+    bool isDark,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
     switch (platform.toLowerCase()) {
       case 'linkedin':
         return (
@@ -694,7 +663,9 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
           'GitHub',
           Icons.code_rounded,
           isDark ? const Color(0xFFE6EDF3) : const Color(0xFF24292E),
-          isDark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFF24292E).withValues(alpha: 0.08),
+          isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFF24292E).withValues(alpha: 0.08),
         );
       case 'leetcode':
         return (
@@ -742,8 +713,8 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
         return (
           'Portfolio',
           Icons.language_rounded,
-          AppColors.lightPrimary,
-          AppColors.lightPrimary.withValues(alpha: isDark ? 0.2 : 0.1),
+          scheme.primary,
+          scheme.primaryContainer,
         );
       case 'twitter':
         return (
@@ -756,8 +727,8 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
         return (
           platform.toUpperCase(),
           Icons.link_rounded,
-          AppColors.lightPrimary,
-          AppColors.lightPrimary.withValues(alpha: isDark ? 0.2 : 0.1),
+          scheme.primary,
+          scheme.primaryContainer,
         );
     }
   }
@@ -769,380 +740,318 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     required bool isVerified,
   }) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final fieldMeta = _verifiedFieldsMap[fieldKey] is Map ? _verifiedFieldsMap[fieldKey] as Map : null;
-    final provenance = fieldMeta?['provenance'] is Map ? fieldMeta!['provenance'] as Map : null;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final fieldMeta = _verifiedFieldsMap[fieldKey] is Map
+        ? _verifiedFieldsMap[fieldKey] as Map
+        : null;
+    final provenance = fieldMeta?['provenance'] is Map
+        ? fieldMeta!['provenance'] as Map
+        : null;
 
-    final confidence = (fieldMeta?['confidence'] ?? provenance?['confidence'] ?? 95.0) as num;
-    final extractionMethod = (fieldMeta?['extraction_method'] ?? provenance?['extraction_method'] ?? 'native').toString();
-    final sourceDoc = (fieldMeta?['source'] ?? provenance?['source'] ?? provenance?['source_document_type'] ?? 'Academic Marksheet / Certificate').toString();
+    final confidence =
+        (fieldMeta?['confidence'] ?? provenance?['confidence'] ?? 95.0) as num;
+    final extractionMethod =
+        (fieldMeta?['extraction_method'] ??
+                provenance?['extraction_method'] ??
+                'native')
+            .toString();
+    final sourceDoc =
+        (fieldMeta?['source'] ??
+                provenance?['source'] ??
+                provenance?['source_document_type'] ??
+                'Academic marksheet')
+            .toString();
     final verifiedAt = (provenance?['verified_at'] ?? '').toString();
 
     AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: false,
-      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      isScrollControlled: true,
+      backgroundColor: scheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black12,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
+              Center(child: _SheetHandle(color: scheme.outlineVariant)),
+              const SizedBox(height: AppSpacing.lg),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          fieldTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
+                        Text(fieldTitle, style: theme.textTheme.titleMedium),
                         const SizedBox(height: 2),
                         Text(
                           currentValue,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: isVerified ? AppColors.success : null,
-                            fontSize: 20,
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: isVerified ? semantics.success : null,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isVerified ? AppColors.success.withValues(alpha: 0.12) : AppColors.warning.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: isVerified ? AppColors.success.withValues(alpha: 0.3) : AppColors.warning.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isVerified ? Icons.verified_rounded : Icons.info_outline_rounded,
-                          size: 14,
-                          color: isVerified ? AppColors.success : AppColors.warning,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isVerified ? '✓ Verified' : 'Self-Reported',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isVerified ? AppColors.success : AppColors.warning,
-                          ),
-                        ),
-                      ],
-                    ),
+                  AppStatusBadge(
+                    icon: isVerified
+                        ? Icons.verified_rounded
+                        : Icons.info_outline_rounded,
+                    label: isVerified ? 'Verified' : 'Unverified',
+                    foregroundColor: isVerified
+                        ? semantics.success
+                        : semantics.warning,
+                    backgroundColor: isVerified
+                        ? semantics.successBg
+                        : semantics.warningBg,
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              Divider(height: 1, color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-              const SizedBox(height: 14),
-              _buildProvenanceRow('Source Document', sourceDoc, Icons.description_outlined, isDark),
-              const SizedBox(height: 10),
+              const Divider(height: AppSpacing.xl),
               _buildProvenanceRow(
-                'Extraction Method',
-                extractionMethod == 'ocr'
-                    ? 'Neural OCR (Scanned Image/PDF)'
-                    : (extractionMethod == 'manual_override'
-                        ? 'Manually Verified by Admin'
-                        : 'Native Vector Text Engine'),
-                Icons.memory_rounded,
-                isDark,
+                'Source',
+                sourceDoc,
+                Icons.description_outlined,
               ),
-              const SizedBox(height: 10),
-              _buildProvenanceRow('Confidence Score', '$confidence% match', Icons.analytics_outlined, isDark),
+              const SizedBox(height: AppSpacing.md),
+              _buildProvenanceRow(
+                'Method',
+                extractionMethod == 'ocr'
+                    ? 'OCR scan'
+                    : (extractionMethod == 'manual_override'
+                          ? 'Admin verified'
+                          : 'PDF text extraction'),
+                Icons.memory_rounded,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildProvenanceRow(
+                'Confidence',
+                '$confidence%',
+                Icons.analytics_outlined,
+              ),
               if (verifiedAt.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _buildProvenanceRow('Verification Date', verifiedAt.split('T')[0], Icons.schedule_rounded, isDark),
-              ],
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _showDisputeDialog(fieldKey: fieldKey, fieldTitle: fieldTitle, currentValue: currentValue);
-                  },
-                  icon: const Icon(Icons.flag_outlined, size: 16, color: AppColors.error),
-                  label: const Text('Flag for Review / Dispute Value', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: AppColors.error.withValues(alpha: 0.4)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
+                const SizedBox(height: AppSpacing.md),
+                _buildProvenanceRow(
+                  'Verified on',
+                  verifiedAt.split('T')[0],
+                  Icons.schedule_rounded,
                 ),
+              ],
+              const SizedBox(height: AppSpacing.xl),
+              AppButton.secondary(
+                label: 'Report incorrect value',
+                icon: Icons.flag_outlined,
+                foregroundColor: scheme.error,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showDisputeDialog(
+                    fieldKey: fieldKey,
+                    fieldTitle: fieldTitle,
+                    currentValue: currentValue,
+                  );
+                },
               ),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
   void _showInternshipsModal() {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
     AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: false,
-      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      isScrollControlled: true,
+      backgroundColor: scheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black12,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const Icon(Icons.work_history_rounded, color: AppColors.lightPrimary, size: 22),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Internships & Industry Experience',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              if (_internships.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        const Icon(Icons.info_outline_rounded, size: 36, color: AppColors.lightTextSecondary),
-                        const SizedBox(height: 8),
-                        Text(
-                          _internshipCount > 0
-                              ? '$_internshipCount internship${_internshipCount > 1 ? 's' : ''} detected from your resume.'
-                              : 'No internships extracted from resume yet.',
-                          style: const TextStyle(fontSize: 13, color: AppColors.lightTextSecondary),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _internships.length,
-                    separatorBuilder: (_, _) => const Divider(height: 16),
-                    itemBuilder: (_, i) {
-                      final item = _internships[i] is Map ? _internships[i] as Map : {'description': _internships[i].toString()};
-                      final comp = (item['company_name'] ?? 'Company').toString();
-                      final role = (item['role_title'] ?? 'Intern').toString();
-                      final dur = (item['duration'] ?? '').toString();
-                      final desc = (item['description'] ?? '').toString();
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: _SheetHandle(color: scheme.outlineVariant)),
+                const SizedBox(height: AppSpacing.lg),
+                const SectionHeader(title: 'Internships'),
+                const SizedBox(height: AppSpacing.md),
+                if (_internships.isEmpty)
+                  EmptyState(
+                    icon: Icons.info_outline_rounded,
+                    message: _internshipCount > 0
+                        ? '$_internshipCount internship${_internshipCount > 1 ? 's' : ''} found on resume'
+                        : 'No internships listed yet',
+                    subtitle:
+                        'Add internship details to your resume to show them here.',
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _internships.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: AppSpacing.lg),
+                      itemBuilder: (_, i) {
+                        final item = _internships[i] is Map
+                            ? _internships[i] as Map
+                            : {'description': _internships[i].toString()};
+                        final comp = (item['company_name'] ?? 'Company')
+                            .toString();
+                        final role = (item['role_title'] ?? 'Intern')
+                            .toString();
+                        final dur = (item['duration'] ?? '').toString();
+                        final desc = (item['description'] ?? '').toString();
 
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  role,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    role,
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                ),
+                                if (dur.isNotEmpty) ...[
+                                  const SizedBox(width: AppSpacing.sm),
+                                  AppStatusBadge(
+                                    label: dur,
+                                    foregroundColor: scheme.primary,
+                                    backgroundColor: scheme.primaryContainer,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              comp,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: scheme.primary,
+                              ),
+                            ),
+                            if (desc.isNotEmpty && desc != '$role at $comp') ...[
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                desc,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: semantics.textSecondary,
                                 ),
                               ),
-                              if (dur.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primaryLightBg,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    dur,
-                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.lightPrimary),
-                                  ),
-                                ),
                             ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            comp,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.lightPrimary),
-                          ),
-                          if (desc.isNotEmpty && desc != '$role at $comp') ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              desc,
-                              style: const TextStyle(fontSize: 11.5, color: AppColors.lightTextSecondary),
-                            ),
                           ],
-                        ],
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
   void _showDeploymentModal() {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
     AppRoute.showBottomSheet(
       context: context,
-      isScrollControlled: false,
-      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      isScrollControlled: true,
+      backgroundColor: scheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.black12,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: _SheetHandle(color: scheme.outlineVariant)),
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: SectionHeader(title: 'Cloud & deployment'),
+                    ),
+                    if (_deploymentSkills.isNotEmpty)
+                      AppStatusBadge(
+                        label: '${_deploymentSkills.length} tools',
+                        foregroundColor: scheme.primary,
+                        backgroundColor: scheme.primaryContainer,
+                      ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const Icon(Icons.cloud_done_rounded, color: AppColors.lightPrimary, size: 22),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Cloud & Deployment Experience',
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                  ),
-                  if (_deploymentSkills.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLightBg,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${_deploymentSkills.length} Skills',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.lightPrimary),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              if (_deploymentSkills.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        Icon(Icons.cloud_off_rounded, size: 36, color: AppColors.lightTextSecondary),
-                        SizedBox(height: 8),
-                        Text(
-                          'No cloud or deployment tools extracted yet.',
-                          style: TextStyle(fontSize: 13, color: AppColors.lightTextSecondary),
-                          textAlign: TextAlign.center,
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'Add Docker, AWS, GCP, Git, CI/CD, or Kubernetes to your resume to showcase deployment readiness.',
-                          style: TextStyle(fontSize: 11.5, color: AppColors.lightTextSecondary),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _deploymentSkills.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, i) {
-                      final skill = _deploymentSkills[i];
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurfaceContainerLow,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                const SizedBox(height: AppSpacing.md),
+                if (_deploymentSkills.isEmpty)
+                  const EmptyState(
+                    icon: Icons.cloud_off_rounded,
+                    message: 'No deployment tools listed',
+                    subtitle:
+                        'Add tools like Docker, AWS, GCP, or Git to your resume.',
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _deploymentSkills.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.sm),
+                      itemBuilder: (_, i) {
+                        final skill = _deploymentSkills[i];
+                        return AppCard(
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.cloud_queue_rounded,
+                                size: 20,
+                                color: scheme.primary,
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Text(
+                                  skill,
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                              ),
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 18,
+                                color: semantics.success,
+                              ),
+                            ],
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLightBg,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.cloud_queue_rounded, size: 16, color: AppColors.lightPrimary),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                skill,
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                              ),
-                            ),
-                            const Icon(Icons.check_circle_rounded, size: 16, color: AppColors.success),
-                          ],
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -1153,116 +1062,114 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
   }) {
     final reasonController = TextEditingController();
     final suggestedController = TextEditingController();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
 
     AppRoute.showDialog(
       context: context,
-      builder: (dCtx) {
-        return AlertDialog(
-          backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
+      builder: (dCtx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.flag_rounded, color: theme.colorScheme.error),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(child: Text('Dispute $fieldTitle')),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.flag_rounded, color: AppColors.error, size: 22),
-              const SizedBox(width: 8),
-              Text('Dispute $fieldTitle', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Text(
+                'Current value: $currentValue. Suggest the corrected value for coordinator review.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: semantics.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: suggestedController,
+                decoration: const InputDecoration(
+                  labelText: 'Correct value',
+                  hintText: 'e.g. 8.95',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: reasonController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Note (optional)',
+                  hintText: 'Add context for the reviewer',
+                ),
+              ),
             ],
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'If the automated extraction extracted an incorrect value ($currentValue), submit a dispute. A placement coordinator will cross-reference your document.',
-                  style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: suggestedController,
-                  decoration: InputDecoration(
-                    labelText: 'What should this value be?',
-                    hintText: 'e.g. 8.95',
-                    isDense: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: reasonController,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    labelText: 'Reason / Note (optional)',
-                    hintText: 'e.g. Document was blurry or folded at this line',
-                    isDense: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ],
-            ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx),
+            child: const Text('Cancel'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dCtx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                Navigator.pop(dCtx);
-                try {
-                  final reason = '${suggestedController.text.trim().isNotEmpty ? 'Suggested: ${suggestedController.text.trim()}. ' : ''}${reasonController.text.trim()}';
-                  await ApiClient.instance.dio.post(
-                    '/documents/profile/verified-data/$fieldKey/flag',
-                    data: {'reason': reason},
+          ElevatedButton(
+            onPressed: () async {
+              final suggested = suggestedController.text.trim();
+              final note = reasonController.text.trim();
+              Navigator.pop(dCtx);
+              try {
+                final reason =
+                    '${suggested.isNotEmpty ? 'Suggested: $suggested. ' : ''}$note';
+                await ApiClient.instance.dio.post(
+                  '/documents/profile/verified-data/$fieldKey/flag',
+                  data: {'reason': reason},
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('$fieldTitle flagged for review.'),
+                      backgroundColor: semantics.success,
+                    ),
                   );
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('✓ $fieldTitle flagged for review. Dispute ticket created.'),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                    _loadProfile();
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Failed to flag field: $e'),
-                        backgroundColor: AppColors.error,
-                      ),
-                    );
-                  }
+                  _loadProfile();
                 }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.lightPrimary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: const Text('Submit Dispute', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
-    );
+              } catch (_) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Could not submit request.'),
+                      backgroundColor: theme.colorScheme.error,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      reasonController.dispose();
+      suggestedController.dispose();
+    });
   }
 
-  Widget _buildProvenanceRow(String label, String value, IconData icon, bool isDark) {
+  Widget _buildProvenanceRow(String label, String value, IconData icon) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     return Row(
       children: [
-        Icon(icon, size: 16, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-        const SizedBox(width: 8),
+        Icon(icon, size: 18, color: semantics.textSecondary),
+        const SizedBox(width: AppSpacing.sm),
         Text(
-          '$label: ',          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+          '$label: ',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: semantics.textSecondary,
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+            style: theme.textTheme.titleSmall,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1278,931 +1185,594 @@ class _ProfileApplicationsScreenState extends State<ProfileApplicationsScreen> {
     }
   }
 
-
-
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const ProfileSkeleton();
     }
 
+    if (_loadError != null && _studentEmail.isEmpty) {
+      return ErrorState(
+        message: _loadError!,
+        onRetry: () {
+          setState(() => _isLoading = true);
+          _loadProfile();
+        },
+      );
+    }
+
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final hPad = AppSpacing.horizontal(context);
+    final displayTechSkills = _technicalSkills.isNotEmpty
+        ? _technicalSkills
+        : _skills;
 
     return RefreshIndicator(
       onRefresh: _loadProfile,
-      color: AppColors.lightPrimary,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+        padding: EdgeInsets.fromLTRB(
+          hPad,
+          AppSpacing.lg,
+          hPad,
+          AppSpacing.dockClearance,
+        ),
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Top Profile Summary Header Card
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _fullName.isNotEmpty ? _fullName : 'Student Candidate',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (_education.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    _education,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13.5,
-                      color: isDark ? AppColors.darkTextPrimary : const Color(0xFF1E293B),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                if (_studentEmail.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    _studentEmail,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                      fontSize: 12.5,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_loadError != null) ...[
+              AppCard(
+                color: semantics.errorBg,
+                borderColor: scheme.error.withValues(alpha: 0.3),
+                child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.school_rounded, size: 13, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-                          const SizedBox(width: 4),
-                          Text('GSFC University', style: TextStyle(fontSize: 11, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary, fontWeight: FontWeight.w500)),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.successLightBg,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.verified_user_rounded, size: 13, color: AppColors.success),
-                          SizedBox(width: 4),
-                          Text('Verified Student', style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                if (_hasResume && (_socialLinks.values.any((u) => u.trim().isNotEmpty) || _resumeScore != null)) ...[
-                  const SizedBox(height: 12),
-                  Divider(
-                    height: 1,
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      ...() {
-                        final chips = <Widget>[];
-                        bool addedScoreChip = false;
-                        for (final entry in _socialLinks.entries.where((e) => e.value.trim().isNotEmpty)) {
-                          chips.add(_buildPlatformChip(entry.key, entry.value, isDark));
-                          if (entry.key.toLowerCase() == 'github' && _hasResume && _resumeScore != null) {
-                            chips.add(_buildResumeScoreChip(isDark));
-                            addedScoreChip = true;
-                          }
-                        }
-                        if (_hasResume && _resumeScore != null && !addedScoreChip) {
-                          chips.add(_buildResumeScoreChip(isDark));
-                        }
-                        return chips;
-                      }(),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 2. Academic & Education Profile Card
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.school_rounded, size: 20, color: AppColors.lightPrimary),
-                    const SizedBox(width: 8),
+                    Icon(Icons.error_outline_rounded, color: scheme.error),
+                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'Academic & Education Profile',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                        _loadError!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.error,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.lightPrimary),
-                      onPressed: _showEditProfileModal,
-                      tooltip: 'Edit Profile',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    TextButton(
+                      onPressed: _loadProfile,
+                      child: const Text('Retry'),
                     ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                Divider(
-                  height: 1,
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-                const SizedBox(height: 14),
-
-                // Row 1: Current CGPA & Class 12th / Diploma
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => _showProvenanceBottomSheet(
-                          fieldKey: 'CGPA',
-                          fieldTitle: 'Current CGPA',
-                          currentValue: _cgpa > 0 ? '$_cgpa / 10.0' : '--',
-                          isVerified: _isCgpaVerified,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Current CGPA',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              (_isCgpaVerified && _cgpa > 0) ? '$_cgpa / 10.0' : '--',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: (_isCgpaVerified && _cgpa > 0) ? AppColors.success : null,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => _showProvenanceBottomSheet(
-                          fieldKey: _diplomaCgpa != null ? 'diploma_cgpa' : 'twelfth_percentage',
-                          fieldTitle: _diplomaCgpa != null ? 'Diploma CGPA' : 'Class 12th Score',
-                          currentValue: _diplomaCgpa != null
-                              ? '$_diplomaCgpa CGPA'
-                              : (_twelfthPercentage != null ? '$_twelfthPercentage%' : '--'),
-                          isVerified: _isTwelfthVerified,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Class 12th / Diploma',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _diplomaCgpa != null
-                                  ? '$_diplomaCgpa CGPA'
-                                  : (_twelfthPercentage != null ? '$_twelfthPercentage%' : '--'),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: _isTwelfthVerified ? AppColors.success : null,
-                              ),
-                            ),
-                            if (_twelfthBoard != null && _twelfthBoard!.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                _twelfthBoard!.contains('Baroda') ? 'ITM SLS Baroda' : _twelfthBoard!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11,
-                                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Row 2: Class 10th Score & Backlog Status
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => _showProvenanceBottomSheet(
-                          fieldKey: 'tenth_percentage',
-                          fieldTitle: 'Class 10th Score',
-                          currentValue: _tenthPercentage != null ? '$_tenthPercentage%' : '--',
-                          isVerified: _isTenthVerified,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Class 10th Score',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _tenthPercentage != null ? '$_tenthPercentage%' : '--',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: _isTenthVerified ? AppColors.success : null,
-                              ),
-                            ),
-                            if (_tenthBoard != null && _tenthBoard!.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                '${_tenthBoard!.contains('GSEB') ? 'GSEB' : (_tenthBoard!.contains('CBSE') ? 'CBSE' : 'State Board')}${_tenthYear != null ? ' • $_tenthYear' : ''}',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11,
-                                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => _showProvenanceBottomSheet(
-                          fieldKey: 'active_backlogs',
-                          fieldTitle: 'Backlogs Status',
-                          currentValue: !_isCgpaVerified
-                              ? '--'
-                              : (_activeBacklogs == 0
-                                  ? 'No Backlogs'
-                                  : '$_activeBacklogs Active${_closedBacklogs > 0 ? ' • $_closedBacklogs Cleared' : ''}'),
-                          isVerified: _isCgpaVerified && _activeBacklogs == 0,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Backlogs Status',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              !_isCgpaVerified
-                                  ? '--'
-                                  : (_activeBacklogs == 0 ? 'No Backlogs' : '$_activeBacklogs Active'),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: !_isCgpaVerified
-                                    ? null
-                                    : (_activeBacklogs == 0 ? AppColors.success : AppColors.error),
-                              ),
-                            ),
-                            if (_closedBacklogs > 0) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                '$_closedBacklogs Cleared',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11,
-                                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-
-                // Row 3: Internships Completed & Cloud/Deployment Knowledge
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Card 1: Internships
-                      Expanded(
-                        child: InkWell(
-                          onTap: _showInternshipsModal,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _internshipCount > 0
-                                    ? AppColors.success.withValues(alpha: 0.35)
-                                    : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.work_history_rounded,
-                                      size: 15,
-                                      color: _internshipCount > 0 ? AppColors.success : AppColors.lightPrimary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Internships',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const Icon(Icons.arrow_forward_ios_rounded, size: 11, color: AppColors.lightTextSecondary),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _internshipCount > 0
-                                      ? '$_internshipCount Completed'
-                                      : '0 Reported',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: _internshipCount > 0 ? AppColors.success : isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-
-                      // Card 2: Deployment & Cloud
-                      Expanded(
-                        child: InkWell(
-                          onTap: _showDeploymentModal,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _deploymentSkills.isNotEmpty
-                                    ? AppColors.lightPrimary.withValues(alpha: 0.35)
-                                    : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.cloud_done_rounded,
-                                      size: 15,
-                                      color: _deploymentSkills.isNotEmpty ? AppColors.lightPrimary : AppColors.lightTextSecondary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Deployment',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const Icon(Icons.arrow_forward_ios_rounded, size: 11, color: AppColors.lightTextSecondary),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _deploymentSkills.isNotEmpty
-                                            ? _deploymentSkills.take(2).join(', ')
-                                            : 'Standard Local',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13,
-                                          color: _deploymentSkills.isNotEmpty
-                                              ? (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary)
-                                              : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                      ),
-                                    ),
-                                    if (_deploymentSkills.isNotEmpty)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                        decoration: BoxDecoration(
-                                          color: isDark ? AppColors.darkPrimaryContainer : AppColors.primaryLightBg,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          '${_deploymentSkills.length}',
-                                          style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: AppColors.lightPrimary),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Divider(
-                  height: 1,
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-                const SizedBox(height: 14),
-
-                // 1. Technical Skills Section Heading
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.code_rounded, size: 20, color: AppColors.lightPrimary),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Technical Skills',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                    if ((_technicalSkills.isNotEmpty ? _technicalSkills : _skills).isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceVariant : AppColors.primaryLightBg,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${(_technicalSkills.isNotEmpty ? _technicalSkills : _skills).length} verified',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.lightPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if ((_technicalSkills.isNotEmpty ? _technicalSkills : _skills).isNotEmpty) ...[
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: (_isSkillsExpanded
-                            ? (_technicalSkills.isNotEmpty ? _technicalSkills : _skills)
-                            : (_technicalSkills.isNotEmpty ? _technicalSkills : _skills).take(12))
-                        .map((skill) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                          ),
-                        ),
-                        child: Text(
-                          skill,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  if ((_technicalSkills.isNotEmpty ? _technicalSkills : _skills).length > 12) ...[
-                    const SizedBox(height: 8),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => setState(() => _isSkillsExpanded = !_isSkillsExpanded),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _isSkillsExpanded
-                                  ? 'Show fewer skills'
-                                  : 'View all ${(_technicalSkills.isNotEmpty ? _technicalSkills : _skills).length} skills (+${(_technicalSkills.isNotEmpty ? _technicalSkills : _skills).length - 12} more)',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.lightPrimary,
-                              ),
-                            ),
-                            Icon(
-                              _isSkillsExpanded
-                                  ? Icons.keyboard_arrow_up_rounded
-                                  : Icons.keyboard_arrow_down_rounded,
-                              size: 16,
-                              color: AppColors.lightPrimary,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ] else
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      'No technical skills added yet',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
-                        fontStyle: FontStyle.italic,
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                      ),
-                    ),
-                  ),
-
-                // 2. Soft Skills & Competencies Section (Section 11 Spec)
-                if (_softSkills.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Divider(
-                    height: 1,
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.psychology_rounded, size: 20, color: AppColors.lightPrimary),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Soft Skills & Competencies',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceVariant : AppColors.primaryLightBg,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${_softSkills.length} verified',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.lightPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: _softSkills.map((skill) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                          ),
-                        ),
-                        child: Text(
-                          skill,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-
-                // 3. Known Languages Section (Section 11 Spec)
-                if (_languages.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Divider(
-                    height: 1,
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.translate_rounded, size: 20, color: AppColors.lightPrimary),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Known Languages',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: _languages.map((lang) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                          ),
-                        ),
-                        child: Text(
-                          lang,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 3. Document Verification Card
-          InkWell(
-            onTap: () async {
-              await AppRoute.push(context, const DocumentVerificationScreen());
-              _loadProfile();
-            },
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
                 ),
               ),
+              const SizedBox(height: AppSpacing.md),
+            ],
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _fullName.isNotEmpty ? _fullName : 'Student',
+                    style: theme.textTheme.headlineMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (_education.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      _education,
+                      style: theme.textTheme.bodyMedium,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  if (_studentEmail.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      _studentEmail,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      if (_university.isNotEmpty)
+                        AppStatusBadge(
+                          icon: Icons.school_rounded,
+                          label: _university,
+                          foregroundColor: scheme.onSurface,
+                          backgroundColor: semantics.mutedSurface,
+                        ),
+                      AppStatusBadge(
+                        icon: Icons.verified_user_rounded,
+                        label: 'Verified student',
+                        foregroundColor: semantics.success,
+                        backgroundColor: semantics.successBg,
+                      ),
+                    ],
+                  ),
+                  if (_hasResume &&
+                      (_socialLinks.values.any((u) => u.trim().isNotEmpty) ||
+                          _resumeScore != null)) ...[
+                    const Divider(height: AppSpacing.xl),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final entry in _socialLinks.entries.where(
+                          (e) => e.value.trim().isNotEmpty,
+                        ))
+                          _buildPlatformChip(entry.key, entry.value),
+                        if (_hasResume && _resumeScore != null)
+                          _buildResumeScoreChip(),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Academic details',
+                          style: theme.textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.edit_outlined, color: scheme.primary),
+                        onPressed: _showEditProfileModal,
+                        tooltip: 'Edit profile',
+                      ),
+                    ],
+                  ),
+                  const Divider(height: AppSpacing.xl),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _AcademicTapTile(
+                          label: 'Current CGPA',
+                          value: (_isCgpaVerified && _cgpa > 0)
+                              ? '$_cgpa / 10.0'
+                              : '--',
+                          color: (_isCgpaVerified && _cgpa > 0)
+                              ? semantics.success
+                              : null,
+                          onTap: () => _showProvenanceBottomSheet(
+                            fieldKey: 'CGPA',
+                            fieldTitle: 'Current CGPA',
+                            currentValue: _cgpa > 0 ? '$_cgpa / 10.0' : '--',
+                            isVerified: _isCgpaVerified,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(
+                        child: _AcademicTapTile(
+                          label: '12th / Diploma',
+                          value: _diplomaCgpa != null
+                              ? '$_diplomaCgpa CGPA'
+                              : (_twelfthPercentage != null
+                                    ? '$_twelfthPercentage%'
+                                    : '--'),
+                          subtitle:
+                              (_twelfthBoard != null &&
+                                  _twelfthBoard!.isNotEmpty)
+                              ? _twelfthBoard!
+                              : null,
+                          color: _isTwelfthVerified ? semantics.success : null,
+                          onTap: () => _showProvenanceBottomSheet(
+                            fieldKey: _diplomaCgpa != null
+                                ? 'diploma_cgpa'
+                                : 'twelfth_percentage',
+                            fieldTitle: _diplomaCgpa != null
+                                ? 'Diploma CGPA'
+                                : 'Class 12th score',
+                            currentValue: _diplomaCgpa != null
+                                ? '$_diplomaCgpa CGPA'
+                                : (_twelfthPercentage != null
+                                      ? '$_twelfthPercentage%'
+                                      : '--'),
+                            isVerified: _isTwelfthVerified,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _AcademicTapTile(
+                          label: 'Class 10th score',
+                          value: _tenthPercentage != null
+                              ? '$_tenthPercentage%'
+                              : '--',
+                          subtitle:
+                              (_tenthBoard != null && _tenthBoard!.isNotEmpty)
+                              ? '${_tenthBoard!.contains('GSEB') ? 'GSEB' : (_tenthBoard!.contains('CBSE') ? 'CBSE' : _tenthBoard!)}${_tenthYear != null ? ' • $_tenthYear' : ''}'
+                              : null,
+                          color: _isTenthVerified ? semantics.success : null,
+                          onTap: () => _showProvenanceBottomSheet(
+                            fieldKey: 'tenth_percentage',
+                            fieldTitle: 'Class 10th score',
+                            currentValue: _tenthPercentage != null
+                                ? '$_tenthPercentage%'
+                                : '--',
+                            isVerified: _isTenthVerified,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(
+                        child: _AcademicTapTile(
+                          label: 'Backlogs',
+                          value: !_isCgpaVerified
+                              ? '--'
+                              : (_activeBacklogs == 0
+                                    ? 'None'
+                                    : '$_activeBacklogs active'),
+                          subtitle: _closedBacklogs > 0
+                              ? '$_closedBacklogs cleared'
+                              : null,
+                          color: !_isCgpaVerified
+                              ? null
+                              : (_activeBacklogs == 0
+                                    ? semantics.success
+                                    : scheme.error),
+                          onTap: () => _showProvenanceBottomSheet(
+                            fieldKey: 'active_backlogs',
+                            fieldTitle: 'Backlogs',
+                            currentValue: !_isCgpaVerified
+                                ? '--'
+                                : (_activeBacklogs == 0
+                                      ? 'None'
+                                      : '$_activeBacklogs active'),
+                            isVerified: _isCgpaVerified && _activeBacklogs == 0,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppCard(
+                          onTap: _showInternshipsModal,
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          color: scheme.surfaceContainerLow,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.work_history_rounded,
+                                    size: 16,
+                                    color: _internshipCount > 0
+                                        ? semantics.success
+                                        : scheme.primary,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Expanded(
+                                    child: Text(
+                                      'Internships',
+                                      style: theme.textTheme.bodySmall,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                _internshipCount > 0
+                                    ? '$_internshipCount completed'
+                                    : '0 listed',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: _internshipCount > 0
+                                      ? semantics.success
+                                      : semantics.textSecondary,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: AppCard(
+                          onTap: _showDeploymentModal,
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          color: scheme.surfaceContainerLow,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.cloud_done_rounded,
+                                    size: 16,
+                                    color: _deploymentSkills.isNotEmpty
+                                        ? scheme.primary
+                                        : semantics.textSecondary,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Expanded(
+                                    child: Text(
+                                      'Deployment',
+                                      style: theme.textTheme.bodySmall,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                _deploymentSkills.isNotEmpty
+                                    ? _deploymentSkills.take(2).join(', ')
+                                    : 'None listed',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: _deploymentSkills.isNotEmpty
+                                      ? null
+                                      : semantics.textSecondary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: AppSpacing.xl),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Technical skills',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      if (displayTechSkills.isNotEmpty)
+                        AppStatusBadge(
+                          label: '${displayTechSkills.length}',
+                          foregroundColor: scheme.primary,
+                          backgroundColor: scheme.primaryContainer,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  if (displayTechSkills.isNotEmpty) ...[
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children:
+                          (_isSkillsExpanded
+                                  ? displayTechSkills
+                                  : displayTechSkills.take(12))
+                              .map((skill) => Chip(label: Text(skill)))
+                              .toList(),
+                    ),
+                    if (displayTechSkills.length > 12) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      TextButton.icon(
+                        onPressed: () => setState(
+                          () => _isSkillsExpanded = !_isSkillsExpanded,
+                        ),
+                        icon: Icon(
+                          _isSkillsExpanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                        ),
+                        label: Text(
+                          _isSkillsExpanded
+                              ? 'Show fewer'
+                              : 'Show all ${displayTechSkills.length} skills',
+                        ),
+                      ),
+                    ],
+                  ] else
+                    Text(
+                      'No technical skills listed yet.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
+                      ),
+                    ),
+                  if (_softSkills.isNotEmpty) ...[
+                    const Divider(height: AppSpacing.xl),
+                    Text('Soft skills', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: AppSpacing.md),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: _softSkills
+                          .map((skill) => Chip(label: Text(skill)))
+                          .toList(),
+                    ),
+                  ],
+                  if (_languages.isNotEmpty) ...[
+                    const Divider(height: AppSpacing.xl),
+                    Text('Languages', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: AppSpacing.md),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: _languages
+                          .map((lang) => Chip(label: Text(lang)))
+                          .toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            AppCard(
+              onTap: () async {
+                await AppRoute.push(
+                  context,
+                  const DocumentVerificationScreen(),
+                );
+                _loadProfile();
+              },
               child: Row(
                 children: [
                   Container(
-                    width: 38,
-                    height: 38,
-                    decoration: const BoxDecoration(
-                      color: AppColors.primaryLightBg,
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.verified_user_rounded,
-                      color: AppColors.lightPrimary,
-                      size: 20,
+                      color: scheme.primary,
+                      size: 22,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Verify Documents',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
+                          'Verify documents',
+                          style: theme.textTheme.titleMedium,
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'PDF, DOC, DOCX (Max 10MB)',
+                          'PDF, PNG, JPG, JPEG (Max 10MB)',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 11.5,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                            color: semantics.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () async {
-                      await AppRoute.push(context, const DocumentVerificationScreen());
-                      _loadProfile();
-                    },
-                    icon: const Icon(Icons.file_upload_outlined, color: AppColors.lightPrimary, size: 22),
-                    tooltip: 'Verify Documents',
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    padding: const EdgeInsets.all(6),
+                  Icon(Icons.chevron_right_rounded, color: scheme.primary),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: AppSpacing.sm,
+                children: [
+                  AppButton.text(
+                    label: 'About',
+                    onPressed: () =>
+                        AppRoute.push(context, const AboutUsScreen()),
+                  ),
+                  AppButton.text(
+                    label: 'Privacy',
+                    onPressed: () =>
+                        AppRoute.push(context, const PrivacyPolicyScreen()),
+                  ),
+                  AppButton.text(
+                    label: 'Terms',
+                    onPressed: () =>
+                        AppRoute.push(context, const TermsConditionsScreen()),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                TextButton(
-                  onPressed: () {
-                    AppRoute.push(context, const AboutUsScreen());
-                  },
-                  child: Text(
-                    'About',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                    ),
-                  ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AcademicTapTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? subtitle;
+  final Color? color;
+  final VoidCallback onTap;
+
+  const _AcademicTapTile({
+    required this.label,
+    required this.value,
+    this.subtitle,
+    this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minTapTarget),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: semantics.textSecondary,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                value,
+                style: theme.textTheme.titleSmall?.copyWith(color: color),
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 2),
                 Text(
-                  '•',
-                  style: TextStyle(
-                    color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                  subtitle!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: semantics.textSecondary,
                   ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    AppRoute.push(context, const PrivacyPolicyScreen());
-                  },
-                  child: Text(
-                    'Privacy',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                    ),
-                  ),
-                ),
-                Text(
-                  '•',
-                  style: TextStyle(
-                    color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    AppRoute.push(context, const TermsConditionsScreen());
-                  },
-                  child: Text(
-                    'Terms',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                    ),
-                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 80),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
+
+class _SheetHandle extends StatelessWidget {
+  final Color color;
+  const _SheetHandle({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 40,
+      height: 4,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
 }

@@ -15,21 +15,15 @@ class AppAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: radius * 2,
-      height: radius * 2,
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-      ),
-      child: ClipOval(
-        child: CachedAppImage(
-          imageUrl: imageUrl,
-          width: radius * 2,
-          height: radius * 2,
-          fit: BoxFit.cover,
-          fallbackIcon: Icons.person_rounded,
-          fallbackText: fallbackText,
-        ),
+    final size = radius * 2;
+    return ClipOval(
+      child: CachedAppImage(
+        imageUrl: imageUrl,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        fallbackIcon: Icons.person_rounded,
+        fallbackText: fallbackText,
       ),
     );
   }

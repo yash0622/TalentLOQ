@@ -7,14 +7,14 @@ import '../core/motion/app_motion.dart';
 import '../core/navigation/app_route.dart';
 import '../network/api_client.dart';
 import '../services/token_storage_service.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import 'platform_file_saver.dart';
 
 class DocumentViewerHelper {
-  /// Open and view a document seamlessly on both Web and Native platforms.
+  /// Open and view a document on both Web and native platforms.
   /// - Automatically injects Auth Bearer headers and query token.
-  /// - Detects images and presents a full-featured interactive zoom viewer in-app.
-  /// - Opens PDFs and documents via Chrome tab on Web and native viewers on Mobile.
+  /// - Detects images and presents an interactive zoom viewer in-app.
+  /// - Opens PDFs and documents via browser on Web and native viewers on mobile.
   static Future<void> viewDocument(
     BuildContext context, {
     required String? fileUrl,
@@ -24,10 +24,11 @@ class DocumentViewerHelper {
     final cleanUrl = fileUrl?.trim();
     if (cleanUrl == null || cleanUrl.isEmpty) {
       if (context.mounted) {
+        final semantics = AppSemanticColors.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('$docTitle is not uploaded yet.'),
-            backgroundColor: AppColors.warning,
+            backgroundColor: semantics.warning,
           ),
         );
       }
@@ -180,7 +181,7 @@ class DocumentViewerHelper {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Could not open $docTitle. File may not be available on server.'),
-          backgroundColor: AppColors.error,
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
     }
@@ -193,92 +194,81 @@ class DocumentViewerHelper {
     required Uint8List imageBytes,
     required String externalUrl,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    void openExternal() {
+      final uri = Uri.tryParse(externalUrl);
+      if (uri != null) {
+        launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    }
 
     AppRoute.showDialog(
       context: context,
       builder: (ctx) {
         return Dialog(
           insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          backgroundColor: isDark ? const Color(0xFF1E1E24) : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          backgroundColor: theme.colorScheme.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 800, maxHeight: 750),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top Header Bar
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
                     border: Border(
-                      bottom: BorderSide(
-                        color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                        width: 1,
-                      ),
+                      bottom: BorderSide(color: theme.colorScheme.outlineVariant),
                     ),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(6),
+                        padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: AppColors.lightPrimary.withValues(alpha: 0.12),
+                          color: theme.colorScheme.primary.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.image_outlined,
-                          color: AppColors.lightPrimary,
-                          size: 18,
+                          color: theme.colorScheme.primary,
+                          size: 20,
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               docTitle,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
+                              style: theme.textTheme.titleSmall,
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
                               filename,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                              ),
+                              style: theme.textTheme.bodySmall,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Open in new tab',
+                        tooltip: 'Open externally',
                         icon: const Icon(Icons.open_in_new_rounded, size: 20),
-                        onPressed: () {
-                          final uri = Uri.tryParse(externalUrl);
-                          if (uri != null) {
-                            launchUrl(uri, mode: LaunchMode.externalApplication);
-                          }
-                        },
+                        onPressed: openExternal,
                       ),
                       IconButton(
                         tooltip: 'Close',
-                        icon: const Icon(Icons.close_rounded, size: 22),
+                        icon: const Icon(Icons.close_rounded, size: 20),
                         onPressed: () => Navigator.of(ctx).pop(),
                       ),
                     ],
                   ),
                 ),
-
-                // Interactive Image View Area
                 Expanded(
                   child: Container(
-                    color: const Color(0xFF121214),
+                    color: Colors.black,
                     alignment: Alignment.center,
                     child: InteractiveViewer(
                       minScale: 0.5,
@@ -288,24 +278,22 @@ class DocumentViewerHelper {
                         child: Image.memory(
                           imageBytes,
                           fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) {
-                            return const Center(
-                              child: Text(
-                                'Unable to render image format.',
-                                style: TextStyle(color: Colors.white70),
+                          errorBuilder: (context, error, stackTrace) => Center(
+                            child: Text(
+                              'Couldn\'t display image.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: Colors.white70,
                               ),
-                            );
-                          },
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-
-                // Footer hint
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  color: isDark ? const Color(0xFF18181C) : const Color(0xFFF5F5F7),
+                  color: theme.colorScheme.surfaceContainerLow,
                   child: Row(
                     children: [
                       Expanded(
@@ -313,26 +301,8 @@ class DocumentViewerHelper {
                           'Pinch to zoom · Drag to pan',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                          ),
+                          style: theme.textTheme.bodySmall,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        ),
-                        icon: const Icon(Icons.download_rounded, size: 15),
-                        label: const Text('Save', style: TextStyle(fontSize: 12)),
-                        onPressed: () {
-                          final uri = Uri.tryParse(externalUrl);
-                          if (uri != null) {
-                            launchUrl(uri, mode: LaunchMode.externalApplication);
-                          }
-                        },
                       ),
                     ],
                   ),

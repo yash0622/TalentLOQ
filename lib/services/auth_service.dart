@@ -1,8 +1,37 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import '../core/auth/role_resolver.dart';
 import '../network/api_client.dart';
 import '../utils/jwt_decoder_util.dart';
 import 'token_storage_service.dart';
+
+enum AuthErrorKind {
+  invalidCredentials,
+  network,
+  server,
+  accountOrRole,
+  rateLimited,
+  unknown,
+}
+
+class AuthException implements Exception {
+  final String message;
+  final AuthErrorKind kind;
+  final int? statusCode;
+
+  const AuthException(
+    this.message, {
+    required this.kind,
+    this.statusCode,
+  });
+
+  bool get isRetryable =>
+      kind == AuthErrorKind.network || kind == AuthErrorKind.server;
+
+  @override
+  String toString() => message;
+}
 
 enum AuthStatus {
   success,
@@ -44,11 +73,15 @@ class AuthService {
     List<String> skills = const [],
   }) async {
     final cleanName = fullName.trim().isEmpty ? 'Student User' : fullName.trim();
-    final cleanEmail = email.trim().toLowerCase();
+    final cleanEmail = RoleResolver.normalizeEmail(email);
     final cleanPassword = password.trim();
 
-    // GSFC University Domain Verification
-    if (!cleanEmail.endsWith('@gsfcuniversity.ac.in') && !cleanEmail.contains('gsfcuniversity')) {
+    if (RoleResolver.isReservedRecruiterEmail(cleanEmail)) {
+      throw Exception('Recruiter accounts cannot self-register. Please sign in with this email.');
+    }
+
+    // Campus domain check delegated to centralized RoleResolver
+    if (!RoleResolver.isStudentEmail(cleanEmail)) {
       throw Exception('Only GSFC University student emails (@gsfcuniversity.ac.in) are allowed to register.');
     }
 
@@ -120,76 +153,206 @@ class AuthService {
   }) async {
     final cleanEmail = email.trim().toLowerCase();
     final cleanPassword = password.trim();
-
-    try {
-      final payload = <String, dynamic>{
-        'email': cleanEmail,
-        'password': cleanPassword,
-      };
-      if (captchaToken != null && captchaToken.isNotEmpty) {
-        payload['captcha_token'] = captchaToken;
-      }
-
-      final response = await _dio.post('/auth/login', data: payload);
-      final data = response.data;
-
-      if (data is Map<String, dynamic>) {
-        // Recruiter 2-Step Flow: OTP Required
-        if (data['status'] == 'otp_required') {
-          return AuthLoginResult(
-            status: AuthStatus.otpRequired,
-            message: data['message'] ?? 'OTP verification required',
-            tempToken: data['temp_token'],
-          );
-        }
-
-        // Direct Login Success (Student / Fully Authenticated)
-        if (data.containsKey('access_token')) {
-          final accessToken = data['access_token'] as String;
-          final refreshToken = data['refresh_token'] as String;
-          final mustChange = data['must_change_password'] as bool? ?? false;
-
-          await _tokenStorage.saveAccessToken(accessToken);
-          await _tokenStorage.saveRefreshToken(refreshToken);
-
-          final role = JwtDecoderUtil.getRoleFromToken(accessToken) ?? 'student';
-          await _tokenStorage.saveUserRole(role);
-          await _tokenStorage.saveIsLoggedIn(true);
-
-          return AuthLoginResult(
-            status: AuthStatus.success,
-            mustChangePassword: mustChange,
-          );
-        }
-      }
-      return AuthLoginResult(status: AuthStatus.error, message: 'Invalid response format');
-    } on DioException catch (e) {
-      if (e.response != null && e.response?.data != null) {
-        final statusCode = e.response?.statusCode;
-        String msg = 'Invalid credentials';
-        if (e.response?.data is Map) {
-          msg = e.response?.data['detail']?.toString() ?? 'Invalid credentials';
-        } else if (e.response?.data is String && (e.response?.data as String).isNotEmpty) {
-          msg = e.response?.data as String;
-        }
-
-        if (statusCode == 429) {
-          throw Exception(msg.isNotEmpty ? msg : 'Too many login attempts. Please wait a moment before trying again.');
-        }
-
-        if (statusCode == 403 && msg.contains('Unrecognized device')) {
-          return AuthLoginResult(
-            status: AuthStatus.untrustedDeviceBlocked,
-            message: msg,
-          );
-        }
-        throw Exception(msg);
-      }
-      throw Exception('Invalid credentials or unable to reach server. Please check your connection.');
-    } catch (e) {
-      if (e is Exception) rethrow;
-      throw Exception('Invalid credentials or unable to reach server.');
+    final payload = <String, dynamic>{
+      'email': cleanEmail,
+      'password': cleanPassword,
+    };
+    if (captchaToken != null && captchaToken.isNotEmpty) {
+      payload['captcha_token'] = captchaToken;
     }
+
+    const int maxAttempts = 2; // Initial try + 1 automatic retry for transient network failures
+    for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+      final url = '${_dio.options.baseUrl}/auth/login';
+      if (kDebugMode) {
+        debugPrint(
+          '[AuthService] POST $url (attempt $attempt/$maxAttempts, email=$cleanEmail)',
+        );
+      }
+
+      try {
+        final response = await _dio.post('/auth/login', data: payload);
+        final data = response.data;
+
+        if (kDebugMode) {
+          final safeSummary = data is Map
+              ? data.map(
+                  (k, v) => MapEntry(
+                    k,
+                    (k == 'access_token' ||
+                            k == 'refresh_token' ||
+                            k == 'temp_token')
+                        ? '<redacted>'
+                        : v,
+                  ),
+                )
+              : data;
+          debugPrint(
+            '[AuthService] Response ${response.statusCode} $url -> $safeSummary',
+          );
+        }
+
+        if (data is Map<String, dynamic>) {
+          // Recruiter 2-Step Flow: OTP Required
+          if (data['status'] == 'otp_required') {
+            return AuthLoginResult(
+              status: AuthStatus.otpRequired,
+              message: data['message'] ?? 'OTP verification required',
+              tempToken: data['temp_token'],
+            );
+          }
+
+          // Direct Login Success (Student / Fully Authenticated)
+          if (data.containsKey('access_token') &&
+              data.containsKey('refresh_token')) {
+            final accessToken = data['access_token'] as String;
+            final refreshToken = data['refresh_token'] as String;
+            final mustChange = data['must_change_password'] as bool? ?? false;
+
+            await _tokenStorage.saveAccessToken(accessToken);
+            await _tokenStorage.saveRefreshToken(refreshToken);
+
+            final role =
+                JwtDecoderUtil.getRoleFromToken(accessToken) ?? 'student';
+            await _tokenStorage.saveUserRole(role);
+            await _tokenStorage.saveIsLoggedIn(true);
+
+            return AuthLoginResult(
+              status: AuthStatus.success,
+              mustChangePassword: mustChange,
+            );
+          }
+        }
+
+        throw const AuthException(
+          'Something went wrong. Please try again.',
+          kind: AuthErrorKind.unknown,
+        );
+      } on DioException catch (e) {
+        final statusCode = e.response?.statusCode;
+        final rawData = e.response?.data;
+
+        if (kDebugMode) {
+          debugPrint(
+            '[AuthService] Login DioException ($url): '
+            'type=${e.type.name}, status=$statusCode, '
+            'errorType=${e.error?.runtimeType}, error=${e.error ?? e.message}, '
+            'body=$rawData',
+          );
+        }
+
+        if (e.response == null &&
+            _isTransientNetworkError(e) &&
+            attempt < maxAttempts) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          continue;
+        }
+
+        if (e.response != null) {
+          final detail = _extractDetail(rawData);
+
+          if (statusCode == 429) {
+            throw AuthException(
+              detail ??
+                  'Too many login attempts. Please wait a moment before trying again.',
+              kind: AuthErrorKind.rateLimited,
+              statusCode: statusCode,
+            );
+          }
+
+          if (statusCode == 403 &&
+              detail != null &&
+              detail.contains('Unrecognized device')) {
+            return AuthLoginResult(
+              status: AuthStatus.untrustedDeviceBlocked,
+              message: detail,
+            );
+          }
+
+          if (statusCode == 401 || statusCode == 403) {
+            throw AuthException(
+              'Email or password is incorrect.',
+              kind: AuthErrorKind.invalidCredentials,
+              statusCode: statusCode,
+            );
+          }
+
+          if (statusCode == 400 || statusCode == 404 || statusCode == 422) {
+            final friendly = (detail == null || detail.isEmpty)
+                ? 'Account not found or not eligible for sign in.'
+                : (detail == 'Incorrect email'
+                    ? "This email can't be used to sign in. Check your email or create an account."
+                    : detail);
+            throw AuthException(
+              friendly,
+              kind: AuthErrorKind.accountOrRole,
+              statusCode: statusCode,
+            );
+          }
+
+          if (statusCode != null && statusCode >= 500) {
+            throw AuthException(
+              'Something went wrong on our side. Try again in a moment.',
+              kind: AuthErrorKind.server,
+              statusCode: statusCode,
+            );
+          }
+
+          throw AuthException(
+            detail ?? 'Something went wrong. Please try again.',
+            kind: AuthErrorKind.unknown,
+            statusCode: statusCode,
+          );
+        }
+
+        if (_isTransientNetworkError(e) ||
+            e.type == DioExceptionType.badCertificate) {
+          throw const AuthException(
+            "Can't reach the server. Check your connection and try again.",
+            kind: AuthErrorKind.network,
+          );
+        }
+
+        throw const AuthException(
+          'Something went wrong. Please try again.',
+          kind: AuthErrorKind.unknown,
+        );
+      } on AuthException {
+        rethrow;
+      } catch (e, st) {
+        if (kDebugMode) {
+          debugPrint('[AuthService] Unexpected login error (${e.runtimeType}): $e\n$st');
+        }
+        throw const AuthException(
+          'Something went wrong. Please try again.',
+          kind: AuthErrorKind.unknown,
+        );
+      }
+    }
+
+    throw const AuthException(
+      "Can't reach the server. Check your connection and try again.",
+      kind: AuthErrorKind.network,
+    );
+  }
+
+  static bool _isTransientNetworkError(DioException e) {
+    return e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.sendTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.connectionError ||
+        e.type == DioExceptionType.unknown;
+  }
+
+  static String? _extractDetail(dynamic data) {
+    if (data is Map && data['detail'] != null) {
+      final text = data['detail'].toString().trim();
+      return text.isEmpty ? null : text;
+    }
+    if (data is String && data.trim().isNotEmpty) {
+      return data.trim();
+    }
+    return null;
   }
 
   /// Verify Recruiter 6-Digit OTP (POST /auth/verify-otp)
@@ -244,29 +407,25 @@ class AuthService {
     return {'notifications': [], 'messages': []};
   }
 
-  /// Register device FCM token (POST /notifications/device-token)
+  /// Register device FCM token (POST /notifications/device-token) with single retry.
   Future<bool> registerDeviceToken(String fcmToken) async {
-    try {
-      final response = await _dio.post(
-        '/notifications/device-token',
-        data: {
-          'token': fcmToken,
-          'platform': 'android',
-          'app_version': '1.0.0',
-        },
-      );
-      return response.statusCode == 200;
-    } catch (_) {
+    final payload = {
+      'token': fcmToken,
+      'platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+      'app_version': '1.0.0',
+    };
+    for (int attempt = 0; attempt < 2; attempt++) {
       try {
-        final legacyRes = await _dio.post(
-          '/auth/device-token',
-          data: {'fcm_token': fcmToken},
-        );
-        return legacyRes.statusCode == 200;
-      } catch (_) {
-        return false;
+        final response = await _dio.post('/notifications/device-token', data: payload);
+        if (response.statusCode == 200) return true;
+      } catch (e) {
+        debugPrint('[AuthService] registerDeviceToken attempt ${attempt + 1} failed: $e');
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
+        }
       }
     }
+    return false;
   }
 
   /// Logout (POST /auth/logout)

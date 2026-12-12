@@ -84,8 +84,8 @@ def compute_hybrid_match_score(
     candidate_internships: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Computes a calibrated 0-100 match score using FastEmbed ONNX + BM25 keyword matching,
-    with sub-millisecond execution when pre-computed vectors are supplied.
+    Computes a calibrated 0-100 match score using FastEmbed ONNX cosine similarity
+    + normalized token/skill overlap, with sub-ms execution when vectors are supplied.
     """
     resume_str = (resume_text or "").strip()
     job_str = (job_description or "").strip()

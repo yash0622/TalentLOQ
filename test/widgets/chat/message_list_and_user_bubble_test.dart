@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:talentloq/core/theme/chat_theme.dart';
+import 'package:talentloq/widgets/chat/markdown_view.dart';
 import 'package:talentloq/widgets/chat/message_list.dart';
 import 'package:talentloq/widgets/chat/scroll_to_bottom_button.dart';
 import 'package:talentloq/widgets/chat/user_message_bubble.dart';
@@ -101,6 +103,46 @@ void main() {
       await tester.pump();
       // Should stay where the user scrolled (not forced back to bottom)
       expect(controller.position.pixels, savedOffset);
+    });
+
+    testWidgets('MessageList reserves bottom clearance and MarkdownView inherits theme font and bullets', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            fontFamily: 'Inter',
+            extensions: const [ChatTheme.light],
+          ),
+          home: Scaffold(
+            body: Column(
+              children: [
+                const MarkdownView(
+                  data: 'I can help you with:\n\n- Search students\n- Compare profiles',
+                ),
+                Expanded(
+                  child: MessageList<String>(
+                    items: const ['m1'],
+                    itemId: (s) => s,
+                    itemBuilder: (_, item, _) => Text(item),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final listView = tester.widget<ListView>(find.byType(ListView));
+      final padding = listView.padding! as EdgeInsets;
+      expect(padding.bottom, greaterThanOrEqualTo(80));
+
+      final mdBodies = tester.widgetList<MarkdownBody>(find.byType(MarkdownBody)).toList();
+      expect(mdBodies, isNotEmpty);
+      for (final mdBody in mdBodies) {
+        expect(mdBody.styleSheet?.p?.fontFamily, 'Inter');
+        expect(mdBody.styleSheet?.p?.fontFamily, isNot('Newsreader'));
+      }
+      expect(find.textContaining('Search students'), findsOneWidget);
+      expect(find.textContaining('Compare profiles'), findsOneWidget);
     });
   });
 }

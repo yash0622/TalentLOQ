@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../theme/app_colors.dart';
-import 'opportunities_screen.dart';
 import '../application/my_applications_screen.dart';
 import '../application/my_offers_screen.dart';
+import 'opportunities_screen.dart';
 
 class JobsSectionScreen extends StatefulWidget {
   final int initialTabIndex;
@@ -16,8 +15,9 @@ class JobsSectionScreen extends StatefulWidget {
   State<JobsSectionScreen> createState() => _JobsSectionScreenState();
 }
 
-class _JobsSectionScreenState extends State<JobsSectionScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _JobsSectionScreenState extends State<JobsSectionScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
 
   @override
   void initState() {
@@ -37,41 +37,18 @@ class _JobsSectionScreenState extends State<JobsSectionScreen> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 20,
-        title: const Text('Campus Placement Hub'),
-        elevation: 0,
+        title: const Text('Jobs'),
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
-          indicatorColor: AppColors.lightPrimary,
-          indicatorWeight: 3,
-          labelColor: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-          unselectedLabelColor: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.normal, fontSize: 13),
           tabs: const [
-            Tab(
-              icon: Icon(Icons.business_center_rounded, size: 20),
-              text: 'Drives',
-            ),
-            Tab(
-              icon: Icon(Icons.assignment_turned_in_rounded, size: 20),
-              text: 'Applications',
-            ),
-            Tab(
-              icon: Icon(Icons.workspace_premium_rounded, size: 20),
-              text: 'Offers',
-            ),
-            Tab(
-              icon: Icon(Icons.auto_awesome_rounded, size: 20),
-              text: 'Matched For You',
-            ),
+            Tab(icon: Icon(Icons.business_center_rounded, size: 20), text: 'Drives'),
+            Tab(icon: Icon(Icons.assignment_turned_in_rounded, size: 20), text: 'Applications'),
+            Tab(icon: Icon(Icons.workspace_premium_rounded, size: 20), text: 'Offers'),
+            Tab(icon: Icon(Icons.recommend_rounded, size: 20), text: 'Matched'),
           ],
         ),
       ),

@@ -207,7 +207,7 @@ class DocumentVerificationService:
             # Scans whole resume, extracts words, isolates strictly technical skills.
             local_parsed = ResumeParser.parse(extracted_text, profile_name=profile_name)
             parsed_fields = dict(local_parsed)
-            extraction_method = "local_gliner_ocr"
+            extraction_method = "local_taxonomy_ocr"
             base_ocr_conf = 98.0
             logger.info("Local offline extraction engaged for Resume: %d technical skills identified", len(parsed_fields.get("technical_skills", [])))
 

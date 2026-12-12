@@ -1,3 +1,5 @@
+import '../core/auth/role_resolver.dart';
+
 class Validators {
   /// Validates generic required field
   static String? validateRequired(String? value, [String fieldName = 'This field']) {
@@ -31,13 +33,12 @@ class Validators {
     return null;
   }
 
-  /// Validates student email address - MUST belong to GSFC University (@gsfcuniversity.ac.in)
+  /// Validates student email address - MUST belong to configured campus domains.
   static String? validateStudentEmail(String? value) {
     final basicError = validateEmail(value);
     if (basicError != null) return basicError;
 
-    final email = value!.trim().toLowerCase();
-    if (!email.endsWith('@gsfcuniversity.ac.in') && !email.contains('gsfcuniversity')) {
+    if (!RoleResolver.isStudentEmail(value!)) {
       return 'Only GSFC University student emails (@gsfcuniversity.ac.in) are allowed';
     }
     return null;

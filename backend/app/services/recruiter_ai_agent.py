@@ -1,6 +1,7 @@
 import re
 import uuid
 import json
+import difflib
 import logging
 import asyncio
 from datetime import datetime, timezone
@@ -208,7 +209,53 @@ _NAME_STOPWORDS = {
     "ctc", "stipend", "opportunity", "opportunities", "info", "information", "overview",
     "good", "high", "low", "average", "intern", "interns", "work", "looking", "need",
     "recruitment", "performer", "performers",
+    "from", "in", "on", "at", "to", "of", "by", "me", "please", "plz", "kindly",
+    "database", "db", "record", "records", "logged", "online", "available",
+    "present", "existing", "registered", "matching", "eligible", "hiring",
+    "recruiter", "recruiting", "assistant", "bot", "talentloq", "you",
+    "yourself", "name", "working", "works", "fetch", "lookup", "search", "find",
+    "know", "having", "has", "have", "knows",
 }
+
+_FILLER_PHRASE_PATTERNS = [
+    re.compile(r'\bfind\s+me\s+(?:in|from)\s+(?:the\s+)?(?:database|db|system|records?)\b', re.IGNORECASE),
+    re.compile(r'\b(?:in|from)\s+(?:the\s+)?(?:database|db|system|records?)\b', re.IGNORECASE),
+    re.compile(r'\b(?:find\s+me|for\s+me|to\s+me|please|plz|kindly)\b', re.IGNORECASE),
+]
+
+
+def _is_non_name_token(tok: str) -> bool:
+    t = tok.lower().strip()
+    return (
+        not t
+        or len(t) < 2
+        or t in _NAME_STOPWORDS
+        or t in CANONICAL_SKILLS
+        or t in DOMAIN_SYNONYMS
+        or t in ROLE_SKILL_PROFILES
+    )
+
+
+def _clean_extracted_name_tokens(raw: str, check_first_token: bool = True) -> Optional[str]:
+    """Strips query/database filler phrases and returns clean lowercase candidate name tokens."""
+    cleaned = raw.strip()
+    for pat in _FILLER_PHRASE_PATTERNS:
+        cleaned = pat.sub(" ", cleaned)
+    raw_tokens = [re.sub(r'^[^A-Za-z]+|[^A-Za-z]+$', '', w).lower() for w in cleaned.split()]
+    raw_tokens = [w for w in raw_tokens if w]
+    if not raw_tokens:
+        return None
+    if check_first_token and _is_non_name_token(raw_tokens[0]):
+        return None
+    kept: List[str] = []
+    for tok in raw_tokens:
+        if _is_non_name_token(tok):
+            # Stop collecting if we already have at least one valid name token and hit query syntax
+            if kept:
+                break
+            continue
+        kept.append(tok)
+    return " ".join(kept) if kept else None
 
 
 def _strip_xml_tags(v: Any) -> Any:
@@ -342,21 +389,22 @@ def _extract_candidate_names(
         re.IGNORECASE,
     )
     if comp_match:
-        n1 = (comp_match.group(1) or comp_match.group(3) or "").strip().lower()
-        n2 = (comp_match.group(2) or comp_match.group(4) or "").strip().lower()
-        if n1:
-            t1 = [t for t in n1.split() if t not in _NAME_STOPWORDS and t not in CANONICAL_SKILLS]
-            t2 = [t for t in n2.split() if t not in _NAME_STOPWORDS and t not in CANONICAL_SKILLS] if n2 else []
-            if t1 and t2:
-                return [" ".join(t1), " ".join(t2)], False
-            elif t1 and any(w in q_lower for w in ["other", "others", "rest", "matching", "candidate", "candidates"]):
-                return [" ".join(t1)], False
+        n1_raw = (comp_match.group(1) or comp_match.group(3) or "").strip()
+        n2_raw = (comp_match.group(2) or comp_match.group(4) or "").strip()
+        c1 = _clean_extracted_name_tokens(n1_raw, check_first_token=False) if n1_raw else None
+        c2 = _clean_extracted_name_tokens(n2_raw, check_first_token=False) if n2_raw else None
+        if c1 and c2:
+            return [c1, c2], False
+        elif c1 and any(w in q_lower for w in ["other", "others", "rest", "matching", "candidate", "candidates"]):
+            return [c1], False
 
-    # 2. Structural Name Patterns (candidate <Name>, student <Name>, named <Name>, <Name>'s <field>, about <Name>)
-    # NOTE: 'for' and 'of' are strictly excluded so 'for backend roles' yields NO name!
+    # 2. Structural Name Patterns (explicit lookup / deep-dive phrases + possessive/eligibility checks)
+    # NOTE: First non-filler token cannot be a stopword/skill/role so 'find students with Flutter' -> NO name.
     patterns = [
-        r'\b(?:candidate|student|named)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\b',
-        r'\b(?:about)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\b',
+        r'\b(?:candidate|student|named)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){0,4})\b',
+        r'\bwho\s+is\s+(?!logged\s+in\b|online\b|available\b|eligible\b|the\s+best\b|the\s+top\b|applying\b)([A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){0,4})\b',
+        r'\b(?:about)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){0,4})\b',
+        r'\b(?:find|show|fetch|lookup|look\s+up)\s+(?:me\s+)?(?:the\s+)?(?:profile\s+(?:of|for)\s+|details\s+(?:of|for)\s+)?([A-Za-z]{2,}(?:\s+[A-Za-z]{2,}){0,4})\b',
         r"\b([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)'s\b",
         r'\b(?:is|does|can|has)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\s+(?:have|eligible|know|completed|done|in\b)',
         r'\b(?:should\s+i\s+ask|ask)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)\b',
@@ -364,30 +412,13 @@ def _extract_candidate_names(
     for pat in patterns:
         m = re.search(pat, query, re.IGNORECASE)
         if m:
-            raw = m.group(1).strip()
-            raw_lower = raw.lower().strip()
-            raw_tokens = raw_lower.split()
-            if not raw_tokens:
-                continue
-            if pat.startswith(r'\b(?:about)') and raw_tokens[0] in _NAME_STOPWORDS:
-                continue
-            if (
-                raw_lower in CANONICAL_SKILLS
-                or raw_lower in DOMAIN_SYNONYMS
-                or raw_lower in ROLE_SKILL_PROFILES
-                or any(raw_lower == s.lower() for s in CANONICAL_SKILLS)
-                or any(raw_lower == r.lower() for r in ROLE_SKILL_PROFILES)
-            ):
-                continue
-            tokens = [
-                t for t in raw_tokens
-                if t not in _NAME_STOPWORDS
-                and t not in CANONICAL_SKILLS
-                and t not in DOMAIN_SYNONYMS
-                and t not in ROLE_SKILL_PROFILES
-            ]
-            if tokens:
-                extracted_names.append(" ".join(tokens))
+            is_possessive = pat.endswith(r"'s\b")
+            candidate_clean = _clean_extracted_name_tokens(
+                m.group(1),
+                check_first_token=not is_possessive,
+            )
+            if candidate_clean:
+                extracted_names.append(candidate_clean)
                 break
 
     # 4. Match against known actual student names (word-boundary, case-insensitive)
@@ -610,7 +641,11 @@ class RecruiterHybridAgent:
         clean_q = re.sub(r'[^\w\s]', '', q_lower).strip()
         greetings = {"hello", "hi", "hey", "greetings", "good morning", "good afternoon", "good evening", "howdy", "yo", "namaste"}
         thanks = {"thanks", "thank you", "thx", "appreciate it"}
-        help_kw = {"help", "what can you do", "who are you", "how does this work", "instructions"}
+        assistant_identity_kw = {
+            "who are you", "what are you", "what is your name", "whats your name",
+            "introduce yourself", "tell me about yourself",
+        }
+        help_kw = {"help", "what can you do", "how does this work", "instructions", "capabilities", "features"}
 
         identity_patterns = [
             r'\bwho\s+am\s+i\b',
@@ -659,7 +694,12 @@ class RecruiterHybridAgent:
             intent = "greeting"
         elif clean_q in thanks:
             intent = "thanks"
-        elif clean_q in help_kw or "what can you do" in q_lower or "who are you" in q_lower:
+        elif (
+            clean_q in assistant_identity_kw
+            or re.search(r'\b(?:who\s+are\s+you|what\s+is\s+your\s+name)\b', q_lower)
+        ):
+            intent = "assistant_identity"
+        elif clean_q in help_kw or "what can you do" in q_lower:
             intent = "help"
         elif re.search(r'\b(?:compare|versus|\bvs\b|difference)\b', q_lower):
             intent = "compare_candidates"
@@ -751,6 +791,65 @@ class RecruiterHybridAgent:
             logger.debug(f"Structured query LLM extraction skipped: {e}")
         return None
 
+    @staticmethod
+    def _build_name_mongo_clause(name_str: str) -> Dict[str, Any]:
+        """Builds a case-insensitive MongoDB filter across full_name, name, first_name, and last_name."""
+        escaped = re.escape(name_str.strip())
+        clauses: List[Dict[str, Any]] = [
+            {"full_name": {"$regex": escaped, "$options": "i"}},
+            {"name": {"$regex": escaped, "$options": "i"}},
+            {"first_name": {"$regex": escaped, "$options": "i"}},
+            {"last_name": {"$regex": escaped, "$options": "i"}},
+        ]
+        tokens = [t for t in name_str.strip().split() if len(t) >= 2]
+        if len(tokens) >= 2:
+            ordered_pattern = ".*".join(re.escape(t) for t in tokens)
+            clauses.append({"full_name": {"$regex": ordered_pattern, "$options": "i"}})
+            clauses.append({"name": {"$regex": ordered_pattern, "$options": "i"}})
+        return {"$or": clauses}
+
+    @staticmethod
+    def _fuzzy_match_ids(target_names: List[str], identity_docs: List[Dict[str, Any]], threshold: float = 0.78) -> List[Any]:
+        """Finds close spelling matches on candidate full_name/first_name/last_name using SequenceMatcher."""
+        matched_ids: List[Any] = []
+        seen: set = set()
+        for doc in identity_docs:
+            if not isinstance(doc, dict):
+                continue
+            cand_full = str(
+                doc.get("full_name")
+                or doc.get("name")
+                or f"{doc.get('first_name', '')} {doc.get('last_name', '')}"
+            ).strip().lower()
+            if not cand_full:
+                continue
+            cand_parts = [
+                p for p in [
+                    cand_full,
+                    str(doc.get("first_name") or "").strip().lower(),
+                    str(doc.get("last_name") or "").strip().lower(),
+                    *cand_full.split(),
+                ]
+                if len(p) >= 3
+            ]
+            is_match = False
+            for raw_t in target_names:
+                t_norm = raw_t.strip().lower()
+                if len(t_norm) < 3:
+                    continue
+                for cp in cand_parts:
+                    if difflib.SequenceMatcher(None, t_norm, cp).ratio() >= threshold:
+                        is_match = True
+                        break
+                if is_match:
+                    break
+            if is_match:
+                key = doc.get("_id") or doc.get("student_id")
+                if key is not None and key not in seen:
+                    seen.add(key)
+                    matched_ids.append(doc)
+        return matched_ids
+
     @classmethod
     async def retrieve_rag_context(cls, okf_data: Dict[str, Any]) -> List[Dict[str, Any]]:
         """
@@ -758,7 +857,7 @@ class RecruiterHybridAgent:
         Returns empty list on no match (never returns unrelated fallback students).
         """
         intent = okf_data.get("intent")
-        if intent in ["greeting", "thanks", "help", "general_query", "recruiter_identity", "placement_statistics", "drive_analysis", "drive_applicants"]:
+        if intent in ["greeting", "thanks", "help", "assistant_identity", "general_query", "recruiter_identity", "placement_statistics", "drive_analysis", "drive_applicants"]:
             return []
 
         target_names = okf_data.get("target_names") or ([okf_data.get("target_name")] if okf_data.get("target_name") else [])
@@ -815,12 +914,12 @@ class RecruiterHybridAgent:
 
         elif target_names:
             if len(target_names) == 1:
-                mongo_query["full_name"] = {"$regex": re.escape(target_names[0]), "$options": "i"}
+                mongo_query.update(cls._build_name_mongo_clause(target_names[0]))
             else:
-                mongo_query["$or"] = [
-                    {"full_name": {"$regex": re.escape(n), "$options": "i"}}
-                    for n in target_names
-                ]
+                per_name_clauses: List[Dict[str, Any]] = []
+                for n in target_names:
+                    per_name_clauses.extend(cls._build_name_mongo_clause(n)["$or"])
+                mongo_query["$or"] = per_name_clauses
         else:
             if target_branch:
                 mongo_query["branch"] = {"$regex": re.escape(target_branch), "$options": "i"}
@@ -840,7 +939,8 @@ class RecruiterHybridAgent:
 
         # Minimal intent-specific projection (omit heavy documents base64 & pdfs)
         projection = {
-            "_id": 1, "student_id": 1, "full_name": 1, "cgpa": 1, "CGPA": 1, "branch": 1, "course": 1,
+            "_id": 1, "student_id": 1, "full_name": 1, "name": 1, "first_name": 1, "last_name": 1,
+            "cgpa": 1, "CGPA": 1, "branch": 1, "course": 1,
             "graduation_year": 1, "batch": 1, "active_backlogs": 1, "backlogs": 1,
             "skills": 1, "coding_languages": 1, "deployment_skills": 1,
             "internships": 1, "internship_count": 1, "projects": 1, "certifications": 1,
@@ -906,6 +1006,32 @@ class RecruiterHybridAgent:
             except Exception as e:
                 logger.debug(f"Could not retrieve additional candidates for comparison: {e}")
 
+        # Fuzzy fallback for minor spelling mistakes on candidate names (never pulls unrelated pool)
+        if not students and target_names:
+            try:
+                id_proj = {
+                    "_id": 1, "student_id": 1, "full_name": 1,
+                    "name": 1, "first_name": 1, "last_name": 1,
+                }
+                id_cursor = students_col.find({}, id_proj)
+                if hasattr(id_cursor, "limit"):
+                    id_cursor = id_cursor.limit(500)
+                id_docs = await id_cursor.to_list(length=500)
+                if isinstance(id_docs, list):
+                    fuzzy_hits = cls._fuzzy_match_ids(target_names, id_docs)
+                    if fuzzy_hits:
+                        hit_ids = [d["_id"] for d in fuzzy_hits if d.get("_id") is not None]
+                        if hit_ids:
+                            fetched = await students_col.find({"_id": {"$in": hit_ids}}, projection).to_list(length=len(hit_ids))
+                            if isinstance(fetched, list) and fetched:
+                                students = fetched
+                            else:
+                                students = fuzzy_hits
+                        else:
+                            students = fuzzy_hits
+            except Exception as e:
+                logger.debug(f"Fuzzy name fallback skipped: {e}")
+
         # STRICT NO-MATCH: Never return unrelated candidates from a wider pool
         if not students:
             return []
@@ -922,7 +1048,8 @@ class RecruiterHybridAgent:
         candidate_cards: List[Dict[str, Any]] = []
         for s in students:
             student_id = s.get("student_id") or str(s.get("_id"))
-            full_name = s.get("full_name") or None
+            combined_fl = f"{s.get('first_name') or ''} {s.get('last_name') or ''}".strip()
+            full_name = s.get("full_name") or s.get("name") or (combined_fl if combined_fl else None)
             cgpa = _parse_cgpa(s.get("cgpa") if s.get("cgpa") is not None else s.get("CGPA"))
             branch = s.get("branch") or s.get("course") or None
             grad_year = str(s.get("graduation_year") or s.get("batch")) if (s.get("graduation_year") or s.get("batch")) else None
@@ -968,7 +1095,7 @@ class RecruiterHybridAgent:
             if required_skills:
                 missing_req = [s for s in required_skills if not any(_skill_matches(s, c) for c in all_skills)]
                 if missing_req:
-                    gaps.append(f"• Candidate has not listed: {', '.join(missing_req[:3])}")
+                    gaps.append(f"- Candidate has not listed: {', '.join(missing_req[:3])}")
 
             if min_cgpa is not None:
                 if cgpa is not None and cgpa >= min_cgpa:
@@ -993,7 +1120,7 @@ class RecruiterHybridAgent:
                 else:
                     reasons.append(f"✓ {internship_count} professional internship experience(s)")
             else:
-                gaps.append("• No formal corporate internship on record")
+                gaps.append("- No formal corporate internship on record")
 
             if projects:
                 reasons.append(f"✓ {len(projects)} relevant technical repository project(s)")
@@ -1192,9 +1319,9 @@ class RecruiterHybridAgent:
             m1 = f"{c1['match_score']}% Match | " if c1.get("match_score") is not None else ""
             m2 = f"{c2['match_score']}% Match | " if c2.get("match_score") is not None else ""
             return (
-                f"**Candidate Comparison Matrix**:\n"
-                f"• **{_strip_xml_tags(c1.get('full_name')) or 'Candidate 1'}**: {cgpa1} | {m1}{len(c1.get('internships', []))} Internship(s) | Top: {', '.join(s1[:3])}\n"
-                f"• **{_strip_xml_tags(c2.get('full_name')) or 'Candidate 2'}**: {cgpa2} | {m2}{len(c2.get('internships', []))} Internship(s) | Top: {', '.join(s2[:3])}"
+                f"**Candidate Comparison Matrix**:\n\n"
+                f"- **{_strip_xml_tags(c1.get('full_name')) or 'Candidate 1'}**: {cgpa1} | {m1}{len(c1.get('internships', []))} Internship(s) | Top: {', '.join(s1[:3])}\n"
+                f"- **{_strip_xml_tags(c2.get('full_name')) or 'Candidate 2'}**: {cgpa2} | {m2}{len(c2.get('internships', []))} Internship(s) | Top: {', '.join(s2[:3])}"
             )
 
         top = candidates[0]
@@ -1314,7 +1441,7 @@ class RecruiterHybridAgent:
             # 2. OKF Step (Extract structured constraints)
             _t0 = _time.perf_counter()
             okf = cls.parse_query_okf(query, history)
-            if not okf.get("target_skills") and not okf.get("min_cgpa") and okf.get("intent") in ["search_candidates", "general_query"]:
+            if not okf.get("target_names") and not okf.get("target_skills") and okf.get("min_cgpa") is None and okf.get("intent") in ["search_candidates", "general_query"]:
                 llm_extracted = await cls.extract_structured_query_llm(query)
                 if llm_extracted:
                     if llm_extracted.get("min_cgpa") is not None and not okf.get("min_cgpa"):
@@ -1333,7 +1460,7 @@ class RecruiterHybridAgent:
             intent = okf.get("intent")
 
             # Conversational Fast Path (Greetings, Thanks, Capabilities, Identity, Statistics, Drive Analysis)
-            if intent in ["greeting", "thanks", "help", "recruiter_identity", "placement_statistics", "drive_analysis", "drive_applicants"]:
+            if intent in ["greeting", "thanks", "help", "assistant_identity", "recruiter_identity", "placement_statistics", "drive_analysis", "drive_applicants"]:
                 if intent == "recruiter_identity":
                     user_doc = None
                     try:
@@ -1513,13 +1640,46 @@ class RecruiterHybridAgent:
                     )
                 elif intent == "thanks":
                     final_text = "You're welcome! Let me know if you need more candidate profiles or drive analysis."
-                else:
+                elif intent == "assistant_identity":
                     final_text = (
-                        "I can assist you with:\n"
-                        "• Searching candidates by skills (e.g. 'Show me Flutter and Python developers')\n"
-                        "• Academic filters (e.g. 'Candidates with CGPA > 8.0 and no backlogs')\n"
-                        "• Candidate comparisons (e.g. 'Compare Chintan and Jaitra')\n"
-                        "• Preparing interview questions for specific applicants"
+                        "I'm the TalentLOQ recruiter assistant. I can search students by skills, "
+                        "CGPA, and branch, inspect candidate profiles, and compare applicants."
+                    )
+                else:
+                    ex_names: List[str] = []
+                    ex_skill = "Python"
+                    try:
+                        sc = get_scoped_students_col()
+                        sample_docs = await sc.find(
+                            {},
+                            {"full_name": 1, "name": 1, "skills": 1, "coding_languages": 1},
+                        ).limit(5).to_list(length=5)
+                        if isinstance(sample_docs, list):
+                            for sd in sample_docs:
+                                if not isinstance(sd, dict):
+                                    continue
+                                n = (sd.get("full_name") or sd.get("name") or "").strip()
+                                if n:
+                                    ex_names.append(n)
+                                sks = sd.get("skills") or sd.get("coding_languages") or []
+                                if sks and ex_skill == "Python":
+                                    ex_skill = str(sks[0]).strip()
+                    except Exception:
+                        pass
+
+                    if len(ex_names) >= 2:
+                        profile_line = f"- Comparing candidates (e.g. 'Compare {ex_names[0]} and {ex_names[1]}')"
+                    elif len(ex_names) == 1:
+                        profile_line = f"- Inspecting student profiles (e.g. 'Who is {ex_names[0]}?')"
+                    else:
+                        profile_line = "- Inspecting and comparing student profiles"
+
+                    final_text = (
+                        "I can help you with:\n\n"
+                        f"- Searching students by skills (e.g. 'Find candidates with {ex_skill}')\n"
+                        "- Filtering by academics (e.g. 'Candidates with CGPA >= 7.0 and no backlogs')\n"
+                        f"{profile_line}\n"
+                        "- Preparing interview questions for specific applicants"
                     )
 
                 if streaming:
@@ -1581,8 +1741,12 @@ class RecruiterHybridAgent:
                             "compare student profiles, prepare interview questions, or ask about drives."
                         )
                 elif okf.get("target_names"):
-                    target_str = ", ".join(okf.get("target_names"))
-                    final_text = f"I couldn't find any candidate matching '{target_str}' in the database."
+                    t_names = okf.get("target_names") or []
+                    target_str = ", ".join(t_names)
+                    if len(t_names) == 1:
+                        final_text = f"I couldn't find a student named '{target_str}' in the database."
+                    else:
+                        final_text = f"I couldn't find candidates matching '{target_str}' in the database."
                 else:
                     final_text = "No candidates found matching your specified criteria."
                 if streaming:

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../controllers/paging_controller.dart';
 import '../core/motion/app_motion.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
+import 'app_ui.dart';
 import 'skeleton_widgets.dart';
 
 typedef ItemWidgetBuilder<T> = Widget Function(BuildContext context, T item, int index);
@@ -23,8 +24,13 @@ class PaginatedListView<T> extends StatefulWidget {
     required this.itemKey,
     this.emptyWidget,
     this.skeletonBuilder,
-    this.padding = const EdgeInsets.fromLTRB(16, 16, 16, 120),
-    this.separator = const SizedBox(height: 12),
+    this.padding = const EdgeInsets.fromLTRB(
+      AppSpacing.lg,
+      AppSpacing.lg,
+      AppSpacing.lg,
+      AppSpacing.dockClearance,
+    ),
+    this.separator = const SizedBox(height: AppSpacing.md),
   });
 
   @override
@@ -37,7 +43,6 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
 
     return ListenableBuilder(
       listenable: widget.controller,
@@ -51,39 +56,47 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
               padding: widget.padding,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: 4,
-              separatorBuilder: (_, _) => widget.separator ?? const SizedBox(height: 12),
+              separatorBuilder: (_, _) =>
+                  widget.separator ?? const SizedBox(height: AppSpacing.md),
               itemBuilder: (ctx, index) => sBuilder != null
                   ? sBuilder(ctx, index)
                   : const ApplicantRowSkeleton(),
             ),
           );
-        } else if (widget.controller.items.isEmpty && widget.controller.error != null) {
+        } else if (widget.controller.items.isEmpty &&
+            widget.controller.error != null) {
           content = KeyedSubtree(
             key: const ValueKey('error'),
             child: AppFadeSlideIn(
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(AppSpacing.xl),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.error),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Failed to load items',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 40,
+                        color: theme.colorScheme.error,
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: AppSpacing.md),
                       Text(
-                        widget.controller.error ?? 'An unexpected error occurred.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
+                        'Failed to load items',
+                        style: theme.textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 16),
-                      ElevatedButton.icon(
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        widget.controller.error ??
+                            'Check your connection and try again.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      AppButton.secondary(
+                        label: 'Retry',
+                        expanded: false,
+                        icon: Icons.refresh_rounded,
                         onPressed: widget.controller.retry,
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('Retry'),
                       ),
                     ],
                   ),
@@ -96,8 +109,9 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
             key: const ValueKey('empty'),
             child: AppFadeSlideIn(
               child: widget.emptyWidget ??
-                  const Center(
-                    child: Text('No items found.'),
+                  const EmptyState(
+                    icon: Icons.inbox_outlined,
+                    message: 'No items found.',
                   ),
             ),
           );
@@ -151,9 +165,9 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
                 }
 
                 return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
                   child: Center(
-                    child: _buildFooterState(context, isDark),
+                    child: _buildFooterState(context),
                   ),
                 );
               },
@@ -169,8 +183,10 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
     );
   }
 
-  Widget _buildFooterState(BuildContext context, bool isDark) {
+  Widget _buildFooterState(BuildContext context) {
+    final theme = Theme.of(context);
     final controller = widget.controller;
+
     if (controller.isFetchingNextPage) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -178,16 +194,10 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
           const SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2.5),
+            child: CircularProgressIndicator(strokeWidth: 2),
           ),
-          const SizedBox(width: 10),
-          Text(
-            'Loading more...',
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-            ),
-          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text('Loading more...', style: theme.textTheme.bodySmall),
         ],
       );
     }
@@ -198,37 +208,20 @@ class _PaginatedListViewState<T> extends State<PaginatedListView<T>> {
         children: [
           Text(
             'Could not load more items',
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-            ),
+            style: theme.textTheme.bodySmall,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.xs),
           TextButton.icon(
             onPressed: controller.retry,
             icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('Tap to Retry', style: TextStyle(fontSize: 13)),
+            label: const Text('Retry'),
           ),
         ],
       );
     }
 
     if (!controller.hasMore) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: (isDark ? AppColors.darkSurface : AppColors.lightSurfaceContainer).withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Text(
-          '• End of List (No more items) •',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-          ),
-        ),
-      );
+      return Text('End of list', style: theme.textTheme.bodySmall);
     }
 
     return const SizedBox.shrink();

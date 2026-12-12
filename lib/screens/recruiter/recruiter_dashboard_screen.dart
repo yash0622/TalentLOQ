@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:talentloq/models/models.dart';
 import '../../core/navigation/app_route.dart';
 import '../../services/recruiter_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_avatar.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/skeleton_widgets.dart';
 import 'add_company_form.dart';
 import 'candidate_detail_screen.dart';
@@ -14,12 +17,14 @@ class RecruiterDashboardScreen extends StatefulWidget {
   const RecruiterDashboardScreen({super.key, this.onOpenDrawer});
 
   @override
-  State<RecruiterDashboardScreen> createState() => _RecruiterDashboardScreenState();
+  State<RecruiterDashboardScreen> createState() =>
+      _RecruiterDashboardScreenState();
 }
 
 class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   final RecruiterService _recruiterService = RecruiterService();
   bool _isLoading = true;
+  String? _loadError;
   int _registeredStudents = 0;
   int _activeListings = 0;
   int _offersMade = 0;
@@ -31,14 +36,30 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   }
 
   Future<void> _fetchStats() async {
-    setState(() => _isLoading = true);
-    final stats = await _recruiterService.getRecruiterStats();
     setState(() {
-      _registeredStudents = (stats['total_registered_students'] as int?) ?? 0;
-      _activeListings = (stats['total_active_listings'] as int?) ?? (stats['total_active_drives'] as int?) ?? 0;
-      _offersMade = (stats['total_offers_made'] as int?) ?? 0;
-      _isLoading = false;
+      _isLoading = true;
+      _loadError = null;
     });
+    try {
+      final stats = await _recruiterService.getRecruiterStats();
+      if (!mounted) return;
+      setState(() {
+        _registeredStudents = (stats['total_registered_students'] as int?) ?? 0;
+        _activeListings =
+            (stats['total_active_listings'] as int?) ??
+            (stats['total_active_drives'] as int?) ??
+            0;
+        _offersMade = (stats['total_offers_made'] as int?) ?? 0;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError =
+            'Could not load dashboard metrics. Check your connection and try again.';
+      });
+    }
   }
 
   void _openAddForm() {
@@ -50,6 +71,8 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   }
 
   Future<void> _showStudentsModal() async {
+    var futureStudents = _recruiterService.getRegisteredStudents();
+
     AppRoute.showBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -57,121 +80,220 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return DraggableScrollableSheet(
-          initialChildSize: 0.75,
-          minChildSize: 0.4,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (_, scrollController) {
-            return FutureBuilder<List<dynamic>>(
-              future: _recruiterService.getRegisteredStudents(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return ListView.builder(
-                    controller: scrollController,
-                    padding: const EdgeInsets.all(16),
-                    itemCount: 3,
-                    itemBuilder: (_, index) => const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: ApplicantRowSkeleton(),
-                    ),
-                  );
-                }
-                final students = snapshot.data ?? [];
-                return Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.school_rounded, color: AppColors.lightPrimary),
-                              SizedBox(width: 8),
-                              Text(
-                                'Registered Students List',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => Navigator.pop(ctx),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Showing ${students.length} student records registered in placement cell database.',
-                        style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                      ),
-                      const Divider(height: 16),
-                      Expanded(
-                        child: students.isEmpty
-                            ? const Center(child: Text('No student records found.'))
-                            : ListView.separated(
-                                controller: scrollController,
-                                itemCount: students.length,
-                                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                                itemBuilder: (context, index) {
-                                  final s = Map<String, dynamic>.from(students[index] as Map);
-                                  final name = (s['full_name'] ?? s['name'] ?? 'Student Candidate').toString();
-                                  final email = (s['email'] ?? 'student@univ.edu').toString();
-                                  final course = (s['course'] ?? 'BTECH_CSE').toString();
-                                  final cgpa = (s['CGPA'] ?? s['cgpa'] ?? 'N/A').toString();
-                                  final hasAccess = s['has_placement_access'] ?? true;
+        return StatefulBuilder(
+          builder: (modalCtx, setModalState) {
+            final theme = Theme.of(modalCtx);
+            final scheme = theme.colorScheme;
+            final semantics = AppSemanticColors.of(modalCtx);
 
-                                  return Card(
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                      side: BorderSide(
-                                        color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                                      ),
-                                    ),
-                                    child: ListTile(
-                                      leading: CircleAvatar(
-                                        backgroundColor: AppColors.primaryLightBg,
-                                        child: Text(
-                                          name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'S',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.lightPrimary),
-                                        ),
-                                      ),
-                                      title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                      subtitle: Text('$email\nCourse: $course', style: const TextStyle(fontSize: 11, height: 1.3)),
-                                      isThreeLine: true,
-                                      trailing: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        crossAxisAlignment: CrossAxisAlignment.end,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.successLightBg,
-                                              borderRadius: BorderRadius.circular(8),
-                                            ),
-                                            child: Text('CGPA: $cgpa', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.success)),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            hasAccess ? '✔ Active Access' : '🚫 Restricted',
-                                            style: TextStyle(
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
-                                              color: hasAccess ? AppColors.success : AppColors.error,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
+            return DraggableScrollableSheet(
+              initialChildSize: 0.75,
+              minChildSize: 0.4,
+              maxChildSize: 0.9,
+              expand: false,
+              builder: (_, scrollController) {
+                return SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Registered students',
+                                style: theme.textTheme.titleLarge,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                      ),
-                    ],
+                            ),
+                            IconButton(
+                              tooltip: 'Close',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => Navigator.pop(ctx),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: AppSpacing.md),
+                        Expanded(
+                          child: FutureBuilder<List<dynamic>>(
+                            future: futureStudents,
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                                return ListView.builder(
+                                  controller: scrollController,
+                                  itemCount: 3,
+                                  itemBuilder: (_, _) => const Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom: AppSpacing.md,
+                                    ),
+                                    child: ApplicantRowSkeleton(),
+                                  ),
+                                );
+                              }
+                              if (snapshot.hasError) {
+                                return ErrorState(
+                                  message: 'Could not load students.',
+                                  onRetry: () {
+                                    setModalState(() {
+                                      futureStudents = _recruiterService
+                                          .getRegisteredStudents();
+                                    });
+                                  },
+                                );
+                              }
+                              final students = snapshot.data ?? [];
+                              if (students.isEmpty) {
+                                return const EmptyState(
+                                  icon: Icons.school_outlined,
+                                  message: 'No registered students yet',
+                                );
+                              }
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      bottom: AppSpacing.sm,
+                                    ),
+                                    child: Text(
+                                      '${students.length} student records',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: semantics.textSecondary,
+                                          ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: ListView.separated(
+                                      controller: scrollController,
+                                      itemCount: students.length,
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(height: AppSpacing.sm),
+                                      itemBuilder: (context, index) {
+                                        final s = Map<String, dynamic>.from(
+                                          students[index] as Map,
+                                        );
+                                        final name =
+                                            (s['full_name'] ??
+                                                    s['name'] ??
+                                                    'Student')
+                                                .toString();
+                                        final email = (s['email'] ?? '')
+                                            .toString();
+                                        final course = (s['course'] ?? '')
+                                            .toString();
+                                        final cgpa =
+                                            (s['CGPA'] ?? s['cgpa'] ?? '--')
+                                                .toString();
+                                        final hasAccess =
+                                            s['has_placement_access'] ?? true;
+
+                                        return AppCard(
+                                          padding: const EdgeInsets.all(
+                                            AppSpacing.md,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              AppAvatar(
+                                                radius: 20,
+                                                imageUrl: '',
+                                                fallbackText: name,
+                                              ),
+                                              const SizedBox(
+                                                width: AppSpacing.md,
+                                              ),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      name,
+                                                      style: theme
+                                                          .textTheme
+                                                          .titleSmall,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                    if (email.isNotEmpty)
+                                                      Text(
+                                                        email,
+                                                        style: theme
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              color: semantics
+                                                                  .textSecondary,
+                                                            ),
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    if (course.isNotEmpty)
+                                                      Text(
+                                                        course,
+                                                        style: theme
+                                                            .textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              color: semantics
+                                                                  .textSecondary,
+                                                            ),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: AppSpacing.sm,
+                                              ),
+                                              Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.end,
+                                                children: [
+                                                  AppStatusBadge(
+                                                    label: 'CGPA $cgpa',
+                                                    foregroundColor:
+                                                        semantics.success,
+                                                    backgroundColor:
+                                                        semantics.successBg,
+                                                  ),
+                                                  const SizedBox(
+                                                    height: AppSpacing.xs,
+                                                  ),
+                                                  AppStatusBadge(
+                                                    icon: hasAccess
+                                                        ? Icons
+                                                              .check_circle_outline_rounded
+                                                        : Icons.block_rounded,
+                                                    label: hasAccess
+                                                        ? 'Active'
+                                                        : 'Restricted',
+                                                    foregroundColor: hasAccess
+                                                        ? scheme.primary
+                                                        : scheme.error,
+                                                    backgroundColor: hasAccess
+                                                        ? scheme
+                                                              .primaryContainer
+                                                        : semantics.errorBg,
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -185,104 +307,88 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   Future<void> _showPlacementOffersModal() async {
     AppRoute.showBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return DraggableScrollableSheet(
-          initialChildSize: 0.65,
-          minChildSize: 0.4,
-          maxChildSize: 0.85,
-          expand: false,
-          builder: (_, scrollController) {
-            return Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.emoji_events_rounded, color: AppColors.warning),
-                          SizedBox(width: 8),
-                          Text(
-                            'Placement Offers Recorded',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
-                        ],
+        final theme = Theme.of(ctx);
+        final semantics = AppSemanticColors.of(ctx);
+
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.emoji_events_rounded, color: semantics.warning),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Placement offers',
+                        style: theme.textTheme.titleLarge,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, size: 20),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$_offersMade recorded placement offer(s) issued across recruitment drives.',
-                    style: const TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                  ),
-                  const Divider(height: 16),
-                  Expanded(
-                    child: _offersMade == 0
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.emoji_events_outlined,
-                                    size: 54,
-                                    color: AppColors.warning.withValues(alpha: 0.5),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const Text(
-                                    'No Placement Offers Recorded Yet',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  const Text(
-                                    'Placement offers will appear here when candidates successfully clear final interview rounds & offer letters are issued.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                                  ),
-                                ],
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const Divider(height: AppSpacing.lg),
+                if (_offersMade == 0)
+                  const EmptyState(
+                    icon: Icons.emoji_events_outlined,
+                    message: 'No offers recorded yet',
+                    subtitle:
+                        'Issued placement offers across your drives appear here.',
+                  )
+                else ...[
+                  AppCard(
+                    color: semantics.successBg,
+                    borderColor: semantics.success.withValues(alpha: 0.35),
+                    child: Row(
+                      children: [
+                        Icon(Icons.verified_rounded, color: semantics.success),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$_offersMade offer${_offersMade == 1 ? '' : 's'} recorded',
+                                style: theme.textTheme.titleMedium,
                               ),
-                            ),
-                          )
-                        : ListView.separated(
-                            controller: scrollController,
-                            itemCount: _offersMade,
-                            separatorBuilder: (_, _) => const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              return Card(
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  side: BorderSide(
-                                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                                  ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Open any listing to inspect candidate-level offer status and response deadlines.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: semantics.textSecondary,
                                 ),
-                                child: const ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: AppColors.successLightBg,
-                                    child: Icon(Icons.verified_rounded, color: AppColors.success, size: 20),
-                                  ),
-                                  title: Text('Placement Offer Confirmed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                                  subtitle: Text('Offer status: Active & Verified', style: TextStyle(fontSize: 11)),
-                                ),
-                              );
-                            },
+                              ),
+                            ],
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  AppButton.primary(
+                    label: 'View listings',
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _openMyListings();
+                    },
                   ),
                 ],
-              ),
-            );
-          },
+              ],
+            ),
+          ),
         );
       },
     );
@@ -291,496 +397,282 @@ class _RecruiterDashboardScreenState extends State<RecruiterDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final cardBorder = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(
-        color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-      ),
-    );
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final hPad = AppSpacing.horizontal(context);
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 20,
-        title: const Row(
-          children: [
-            Icon(Icons.space_dashboard_rounded, color: AppColors.lightPrimary, size: 22),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Recruiter Dashboard',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
+        titleSpacing: hPad,
+        title: const Text('Dashboard'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             onPressed: _fetchStats,
-            tooltip: 'Refresh Analytics',
+            tooltip: 'Refresh',
           ),
           if (widget.onOpenDrawer != null)
             IconButton(
-              tooltip: 'Settings & Menu',
-              icon: const Icon(Icons.menu_rounded, size: 24),
+              tooltip: 'Menu',
+              icon: const Icon(Icons.menu_rounded),
               onPressed: widget.onOpenDrawer,
             ),
-          const SizedBox(width: 4),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _fetchStats,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 130),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header Card
-              Card(
-                elevation: 0,
-                shape: cardBorder,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryLightBg,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(
-                          Icons.verified_user_rounded,
-                          color: AppColors.lightPrimary,
-                          size: 26,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Placement Control',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
+      body: _loadError != null && !_isLoading
+          ? ErrorState(message: _loadError!, onRetry: _fetchStats)
+          : RefreshIndicator(
+              onRefresh: _fetchStats,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  AppSpacing.lg,
+                  hPad,
+                  AppSpacing.dockClearance,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SectionHeader(title: 'Overview'),
+                    const SizedBox(height: AppSpacing.md),
+                    if (_isLoading)
+                      const StatCardSkeleton()
+                    else ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppCard(
+                              onTap: _showStudentsModal,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.school_rounded,
+                                    color: scheme.primary,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  Text(
+                                    '$_registeredStudents',
+                                    style: theme.textTheme.headlineMedium,
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    'Registered students',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: semantics.textSecondary,
+                                    ),
+                                    maxLines: 2,
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'Post jobs, track rounds, record offers.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: AppColors.lightTextSecondary,
-                                fontSize: 11.5,
-                                height: 1.35,
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: AppCard(
+                              onTap: _openMyListings,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    Icons.campaign_rounded,
+                                    color: semantics.success,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  Text(
+                                    '$_activeListings',
+                                    style: theme.textTheme.headlineMedium,
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    'Active drives',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: semantics.textSecondary,
+                                    ),
+                                    maxLines: 2,
+                                  ),
+                                ],
                               ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      AppCard(
+                        onTap: _showPlacementOffersModal,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.emoji_events_rounded,
+                              color: semantics.warning,
+                              size: 24,
+                            ),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '$_offersMade offers recorded',
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                  Text(
+                                    'Across active drives',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: semantics.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: semantics.textSecondary,
                             ),
                           ],
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Stat Cards Section Title
-              Text(
-                'Campus Analytics Summary',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // 3 Stat Cards (2 Equal Height Top Cards + 1 Bottom Banner)
-              _isLoading
-                  ? const StatCardSkeleton()
-                  : Column(
-                      children: [
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Total Registered Students Card
-                              Expanded(
-                                child: Card(
-                                  elevation: 0,
-                                  shape: cardBorder,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(16),
-                                    onTap: _showStudentsModal,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Container(
-                                                padding: const EdgeInsets.all(6),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.primaryLightBg,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: const Icon(Icons.school_rounded, color: AppColors.lightPrimary, size: 18),
-                                              ),
-                                              const Icon(Icons.arrow_forward_ios_rounded, size: 11, color: AppColors.lightPrimary),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            '$_registeredStudents',
-                                            style: const TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppColors.lightPrimary,
-                                              height: 1.1,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          const Text(
-                                            'Registered Students',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.lightTextSecondary,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.2,
-                                            ),
-                                            maxLines: 2,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                    const SizedBox(height: AppSpacing.xl),
+                    const SectionHeader(title: 'Quick actions'),
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      borderColor: scheme.primary.withValues(alpha: 0.35),
+                      onTap: () {
+                        final aiConv = Conversation(
+                          id: 'recruiter_ai_bot',
+                          partnerName: 'TalentLOQ Assistant',
+                          partnerRole: 'Recruiter assistant',
+                          avatarUrl: '',
+                          lastMessage:
+                              'Ask about candidates, CGPA, or comparisons.',
+                          time: 'Active',
+                          unreadCount: 0,
+                          isOnline: true,
+                        );
+                        AppRoute.push(
+                          context,
+                          RecruiterAiScreen(
+                            conversation: aiConv,
+                            onBack: () => Navigator.pop(context),
+                            onSelectCandidate: (cand) {
+                              AppRoute.push(
+                                context,
+                                CandidateDetailScreen(
+                                  candidate: cand,
+                                  onBack: () => Navigator.pop(context),
+                                  onScheduleInterview: () =>
+                                      Navigator.pop(context),
+                                  onSendMessage: () => Navigator.pop(context),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-
-                              // Total Active Listings Card
-                              Expanded(
-                                child: Card(
-                                  elevation: 0,
-                                  shape: cardBorder,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(16),
-                                    onTap: _openMyListings,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Container(
-                                                padding: const EdgeInsets.all(6),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.successLightBg,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                ),
-                                                child: const Icon(Icons.campaign_rounded, color: AppColors.success, size: 18),
-                                              ),
-                                              Text(
-                                                '$_activeListings',
-                                                style: const TextStyle(
-                                                  fontSize: 20,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: AppColors.success,
-                                                  height: 1.1,
-                                                ),
-                                              ),
-                                              const Icon(Icons.arrow_forward_ios_rounded, size: 11, color: AppColors.success),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 6),
-                                          const Text(
-                                            'Active Placement Drives',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.lightTextSecondary,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.2,
-                                            ),
-                                            maxLines: 2,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+                              );
+                            },
                           ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Total Placement Offers Card
-                        Card(
-                          elevation: 0,
-                          shape: cardBorder,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: _showPlacementOffersModal,
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: isDark ? const Color(0x35F59E0B) : AppColors.warningLightBg,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Icon(Icons.emoji_events_rounded, color: AppColors.warning, size: 24),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              '$_offersMade',
-                                              style: const TextStyle(
-                                                fontSize: 20,
-                                                fontWeight: FontWeight.bold,
-                                                color: AppColors.warning,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text(
-                                              'Placement Offers',
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 2),
-                                        const Text(
-                                          'Total verified offers recorded across drives',
-                                          style: TextStyle(fontSize: 11.5, color: AppColors.lightTextSecondary, fontWeight: FontWeight.w500),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.warning),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-              const SizedBox(height: 24),
-
-              // Operations Section Title
-              Text(
-                'Quick Operations & Actions',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Operation 0: Recruiter AI Recruitment Intelligence Assistant (Hybrid OKF + RAG)
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFF8B5CF6), width: 1.3),
-                ),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    color: isDark ? const Color(0xFF16192B) : Colors.white,
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: () {
-                      final aiConv = Conversation(
-                        id: 'recruiter_ai_bot',
-                        partnerName: 'TalentLOQ Recruiter Assistant',
-                        partnerRole: 'Recruitment Intelligence Assistant',
-                        avatarUrl: '',
-                        lastMessage: 'Ask about candidates, CGPA, comparisons, or interview questions.',
-                        time: 'Always Active',
-                        unreadCount: 0,
-                        isOnline: true,
-                      );
-                      AppRoute.push(
-                        context,
-                        RecruiterAiScreen(
-                          conversation: aiConv,
-                          onBack: () => Navigator.pop(context),
-                          onSelectCandidate: (cand) {
-                            AppRoute.push(
-                              context,
-                              CandidateDetailScreen(
-                                candidate: cand,
-                                onBack: () => Navigator.pop(context),
-                                onScheduleInterview: () => Navigator.pop(context),
-                                onSendMessage: () => Navigator.pop(context),
-                              ),
-                            );
-                          },
-                        ),
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        );
+                      },
                       child: Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(9),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF1E1B4B) : const Color(0xFFEEF2FF),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              Icons.psychology_rounded,
-                              color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          const Expanded(
+                          Icon(Icons.psychology_rounded, color: scheme.primary),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'TalentLOQ Assistant',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  'TalentLOQ Agent',
+                                  style: theme.textTheme.titleMedium,
                                 ),
-                                SizedBox(height: 2),
                                 Text(
-                                  'Query students. Rank by skills and CGPA. Compare.',
-                                  style: TextStyle(fontSize: 11, color: AppColors.lightTextSecondary, height: 1.25),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
+                                  'Search, filter, and compare applicants.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: semantics.textSecondary,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Icon(
-                            Icons.arrow_forward_ios_rounded,
-                            size: 13,
-                            color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
+                            Icons.chevron_right_rounded,
+                            color: scheme.primary,
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // Operation 1: Post New Drive
-              Card(
-                elevation: 0,
-                shape: cardBorder,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: _openAddForm,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryLightBg,
-                            borderRadius: BorderRadius.circular(12),
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      onTap: _openAddForm,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.add_business_rounded,
+                            color: scheme.primary,
                           ),
-                          child: const Icon(Icons.add_business_rounded, color: AppColors.lightPrimary, size: 22),
-                        ),
-                        const SizedBox(width: 14),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Post New Drive',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Create or publish job listings',
-                                style: TextStyle(fontSize: 11.5, color: AppColors.lightTextSecondary, height: 1.3),
-                              ),
-                            ],
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Post drive',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                Text(
+                                  'Create or publish a placement listing.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: semantics.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.lightTextSecondary),
-                      ],
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: semantics.textSecondary,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // Operation 2: Manage All Drives & Applicants
-              Card(
-                elevation: 0,
-                shape: cardBorder,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: _openMyListings,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.successLightBg,
-                            borderRadius: BorderRadius.circular(12),
+                    const SizedBox(height: AppSpacing.md),
+                    AppCard(
+                      onTap: _openMyListings,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.folder_shared_rounded,
+                            color: semantics.success,
                           ),
-                          child: const Icon(Icons.folder_shared_rounded, color: AppColors.success, size: 22),
-                        ),
-                        const SizedBox(width: 14),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Manage Drives & Applicants',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Active listings. Evaluate applicants. Advance rounds.',
-                                style: TextStyle(fontSize: 11.5, color: AppColors.lightTextSecondary, height: 1.3),
-                              ),
-                            ],
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Manage drives',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                Text(
+                                  'Review applicants and update rounds.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: semantics.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.lightTextSecondary),
-                      ],
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: semantics.textSecondary,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 }

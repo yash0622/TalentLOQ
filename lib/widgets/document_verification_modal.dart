@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/motion/app_motion.dart';
 import '../core/navigation/app_route.dart';
 import '../services/recruiter_service.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
+import '../theme/app_theme.dart';
 import '../utils/document_viewer_helper.dart';
 
 class DocumentVerificationModal extends StatefulWidget {
@@ -165,7 +166,6 @@ class _DocumentVerificationModalState extends State<DocumentVerificationModal> {
   Future<void> _approveAndSync() async {
     setState(() => _isSubmitting = true);
 
-    // Build confirmed fields
     final confirmed = Map<String, dynamic>.from(_extractedData);
 
     if (_cgpaController.text.trim().isNotEmpty) {
@@ -196,356 +196,298 @@ class _DocumentVerificationModalState extends State<DocumentVerificationModal> {
     if (mounted) {
       setState(() => _isSubmitting = false);
       if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Document verified and student profile updated successfully!'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppToast.show(context, 'Document approved and profile updated.', isSuccess: true);
         Navigator.of(context).pop(true);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to approve document. Check network / permissions.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppToast.show(context, 'Couldn\'t approve document. Try again.', isError: true);
       }
     }
   }
 
   Future<void> _rejectDocument() async {
     final reasonController = TextEditingController();
-    final shouldReject = await AppRoute.showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reject Document'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Enter the reason for rejecting this document (visible to student):',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonController,
-              decoration: const InputDecoration(
-                hintText: 'e.g. Blurry photo, please re-upload clear marksheet PDF',
-                border: OutlineInputBorder(),
+    try {
+      final shouldReject = await AppRoute.showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Reject document'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Enter the reason shown to the student:',
+                style: Theme.of(ctx).textTheme.bodyMedium,
               ),
-              maxLines: 2,
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: reasonController,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. Image is blurry, upload a clearer copy',
+                ),
+                maxLines: 2,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () {
+                if (reasonController.text.trim().isNotEmpty) {
+                  Navigator.pop(ctx, true);
+                }
+              },
+              child: const Text('Reject'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
-            onPressed: () {
-              if (reasonController.text.trim().isNotEmpty) {
-                Navigator.pop(ctx, true);
-              }
-            },
-            child: const Text('Confirm Reject'),
-          ),
-        ],
-      ),
-    );
+      );
 
-    if (shouldReject == true && mounted) {
-      setState(() => _isSubmitting = true);
-      final success = await _recruiterService.rejectDocument(widget.documentId, reasonController.text.trim());
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-        if (success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Document rejected and candidate notified.')),
-          );
-          Navigator.of(context).pop(true);
+      if (shouldReject == true && mounted) {
+        setState(() => _isSubmitting = true);
+        final success = await _recruiterService.rejectDocument(
+          widget.documentId,
+          reasonController.text.trim(),
+        );
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+          if (success) {
+            AppToast.show(context, 'Document rejected and student notified.');
+            Navigator.of(context).pop(true);
+          } else {
+            AppToast.show(context, 'Couldn\'t reject document. Try again.', isError: true);
+          }
         }
       }
+    } finally {
+      reasonController.dispose();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final semantics = AppSemanticColors.of(context);
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        color: theme.colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
       ),
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        left: AppSpacing.lg,
+        right: AppSpacing.lg,
+        top: AppSpacing.md,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + AppSpacing.xl,
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Handle bar
             Center(
               child: Container(
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.white24 : Colors.black12,
+                  color: theme.colorScheme.outlineVariant,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-
-            // Title & Badges
+            const SizedBox(height: AppSpacing.lg),
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(AppSpacing.sm),
                   decoration: BoxDecoration(
-                    color: AppColors.warning.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
+                    color: semantics.warningBg,
+                    borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
                   ),
-                  child: const Icon(Icons.rate_review_rounded, color: AppColors.warning, size: 22),
+                  child: Icon(Icons.rate_review_rounded, color: semantics.warning, size: 22),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        widget.documentTitle,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
+                      Text(widget.documentTitle, style: theme.textTheme.titleMedium),
                       if (widget.studentName != null)
                         Text(
                           'Candidate: ${widget.studentName}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                          ),
+                          style: theme.textTheme.bodySmall,
                         ),
                     ],
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Close',
                   icon: const Icon(Icons.close_rounded),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-
-            // Document Details Card
+            const SizedBox(height: AppSpacing.md),
             Card(
-              elevation: 0,
-              color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              color: theme.colorScheme.surfaceContainerLow,
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(AppSpacing.md),
                 child: Row(
                   children: [
-                    const Icon(Icons.attach_file_rounded, size: 20, color: AppColors.lightPrimary),
-                    const SizedBox(width: 8),
+                    Icon(Icons.attach_file_rounded, size: 20, color: theme.colorScheme.primary),
+                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        widget.filename ?? 'Uploaded Document',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        widget.filename ?? 'Uploaded document',
+                        style: theme.textTheme.labelLarge,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     TextButton.icon(
                       onPressed: _viewDocument,
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                      label: const Text('View File', style: TextStyle(fontSize: 12)),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: const Text('View file'),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 14),
-
-            // Run AI Vision Extraction Button (Recruiter LLM Key)
+            const SizedBox(height: AppSpacing.md),
             SizedBox(
               width: double.infinity,
-              height: 46,
-              child: AppScaleOnTap(
-                enableHaptics: true,
-                onTap: _isExtracting ? null : _runAIExtraction,
-                child: ElevatedButton.icon(
-                  onPressed: _isExtracting ? null : _runAIExtraction,
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 46),
-                    backgroundColor: AppColors.lightPrimary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  icon: _isExtracting
-                      ? const SizedBox.shrink()
-                      : const Icon(Icons.auto_awesome_rounded, size: 18),
-                  label: AppLoadingSwitcher(
-                    isLoading: _isExtracting,
-                    child: const Text(
-                      'Run Extraction',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                  ),
+              child: ElevatedButton.icon(
+                onPressed: _isExtracting ? null : _runAIExtraction,
+                icon: _isExtracting
+                    ? const SizedBox.shrink()
+                    : const Icon(Icons.document_scanner_outlined, size: 18),
+                label: AppLoadingSwitcher(
+                  isLoading: _isExtracting,
+                  child: const Text('Extract fields'),
                 ),
               ),
             ),
-
             if (_statusMessage != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.sm),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
                 decoration: BoxDecoration(
-                  color: AppColors.lightPrimary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppSpacing.chipRadius),
                 ),
                 child: Text(
                   _statusMessage!,
-                  style: const TextStyle(fontSize: 12, color: AppColors.lightPrimary, fontWeight: FontWeight.w500),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
-
-            const SizedBox(height: 16),
-            const Text(
-              'Verified Fields to Sync to Profile:',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-
-            // Form Inputs for Verification
+            const SizedBox(height: AppSpacing.lg),
+            Text('Verified fields', style: theme.textTheme.titleSmall),
+            const SizedBox(height: AppSpacing.md),
             Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _cgpaController,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'CGPA (e.g. 8.45)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'CGPA (e.g. 8.45)'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: TextField(
                     controller: _backlogsController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Active Backlogs',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Active backlogs'),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-
+            const SizedBox(height: AppSpacing.md),
             Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _percentageController,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Percentage (%)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Percentage (%)'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: TextField(
                     controller: _yearController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Passing Year',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Passing year'),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _boardController,
-              decoration: const InputDecoration(
-                labelText: 'Board / University / College',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Board or university'),
             ),
-            const SizedBox(height: 10),
-
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _notesController,
+              textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
-                labelText: 'Reviewer Notes (Optional)',
-                hintText: 'e.g. Verified against official university seal',
-                border: OutlineInputBorder(),
-                isDense: true,
+                labelText: 'Notes (optional)',
+                hintText: 'Add review notes if needed',
               ),
             ),
-            const SizedBox(height: 20),
-
-            // Action Buttons (Approve / Reject)
+            const SizedBox(height: AppSpacing.xl),
             Row(
               children: [
                 Expanded(
-                  child: AppScaleOnTap(
-                    enableHaptics: true,
-                    onTap: _isSubmitting ? null : _rejectDocument,
-                    child: OutlinedButton.icon(
-                      onPressed: _isSubmitting ? null : _rejectDocument,
-                      icon: const Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
-                      label: const Text('Reject', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 46),
-                        side: const BorderSide(color: AppColors.error),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                  child: OutlinedButton.icon(
+                    onPressed: _isSubmitting ? null : _rejectDocument,
+                    icon: Icon(Icons.cancel_outlined, color: theme.colorScheme.error, size: 18),
+                    label: Text(
+                      'Reject',
+                      style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.error),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: theme.colorScheme.error),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   flex: 2,
-                  child: AppScaleOnTap(
-                    enableHaptics: true,
-                    onTap: _isSubmitting ? null : _approveAndSync,
-                    child: ElevatedButton.icon(
-                      onPressed: _isSubmitting ? null : _approveAndSync,
-                      icon: _isSubmitting
-                          ? const SizedBox.shrink()
-                          : const Icon(Icons.check_circle_rounded, size: 18),
-                      label: AppLoadingSwitcher(
-                        isLoading: _isSubmitting,
-                        child: const Text(
-                          'Approve & Sync Profile',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(0, 46),
-                        backgroundColor: AppColors.success,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                  child: ElevatedButton.icon(
+                    onPressed: _isSubmitting ? null : _approveAndSync,
+                    icon: _isSubmitting
+                        ? const SizedBox.shrink()
+                        : const Icon(Icons.check_circle_rounded, size: 18),
+                    label: AppLoadingSwitcher(
+                      isLoading: _isSubmitting,
+                      child: const Text('Approve & sync'),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: semantics.success,
+                      foregroundColor: ThemeData.estimateBrightnessForColor(semantics.success) == Brightness.dark
+                          ? Colors.white
+                          : Colors.black,
                     ),
                   ),
                 ),

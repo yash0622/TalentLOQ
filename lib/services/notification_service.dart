@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -48,12 +49,18 @@ class NotificationService {
   String? _fcmToken;
   String? get fcmToken => _fcmToken;
 
+  String? _syncedToken;
+  String? _syncedAccessToken;
   bool _initialized = false;
+  Future<void>? _initFuture;
 
   /// Initializes Firebase Core, Firebase Messaging, and Local Notifications without blocking startup.
-  Future<void> initialize() async {
-    if (_initialized) return;
+  Future<void> initialize() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= _initializeInternal();
+  }
 
+  Future<void> _initializeInternal() async {
     try {
       // 1. Initialize Firebase App
       await Firebase.initializeApp();
@@ -62,11 +69,8 @@ class NotificationService {
       // 2. Set Background Message Handler
       FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
-      // 3. Request permissions (Android 13+ POST_NOTIFICATIONS and iOS)
-      await requestPermissions();
-
-      // 4. Initialize Flutter Local Notifications for heads-up foreground alerts
-      const androidInit = AndroidInitializationSettings('@mipmap/launcher_icon');
+      // 3. Initialize Flutter Local Notifications for heads-up foreground alerts
+      const androidInit = AndroidInitializationSettings('@drawable/ic_stat_notification');
       const iosInit = DarwinInitializationSettings();
       const initSettings = InitializationSettings(
         android: androidInit,
@@ -81,13 +85,19 @@ class NotificationService {
         },
       );
 
-      // Create Android Notification Channel
+      // Create Android Notification Channel before requesting permissions / showing notifications
       final androidPlatformPlugin = _localNotifications
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>();
       if (androidPlatformPlugin != null) {
         await androidPlatformPlugin.createNotificationChannel(_channel);
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          await androidPlatformPlugin.requestNotificationsPermission();
+        }
       }
+
+      // 4. Request permissions (Android 13+ POST_NOTIFICATIONS and iOS)
+      await requestPermissions();
 
       // 5. Configure Foreground presentation options
       await FirebaseMessaging.instance.setForegroundNotificationPresentationOptions(
@@ -96,19 +106,18 @@ class NotificationService {
         sound: true,
       );
 
-      // 6. Listen for token registration/refresh before triggering registration
-      FirebaseMessaging.instance.onRegistered.listen((newToken) async {
-        if (newToken == _fcmToken) return;
-        debugPrint('[FCM] Token registered/refreshed: $newToken');
-        _fcmToken = newToken;
-        final accessToken = await _tokenStorage.getAccessToken();
-        if (accessToken != null && accessToken.isNotEmpty) {
-          await _authService.registerDeviceToken(newToken);
-        }
+      // 6. Listen for FCM registration token refresh so backend always stays synced
+      // ignore: deprecated_member_use
+      FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+        debugPrint('[FCM] Token refreshed (len=${newToken.length})');
+        await _persistAndUploadToken(newToken);
       });
 
-      // Retrieve and register FCM Device Token
-      await _fetchAndSyncToken();
+      // Retrieve initial FCM device token and sync if already logged in
+      final token = await _fetchFcmToken();
+      if (token != null) {
+        await _persistAndUploadToken(token);
+      }
 
       // 7. Foreground Message Listener
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
@@ -133,6 +142,7 @@ class NotificationService {
 
       _initialized = true;
     } catch (e, stack) {
+      _initFuture = null;
       debugPrint('[FCM] Failed to initialize Firebase Messaging: $e');
       debugPrint(stack.toString());
     }
@@ -153,25 +163,46 @@ class NotificationService {
     return settings;
   }
 
-  /// Triggers FCM registration so [onRegistered] delivers and syncs the token asynchronously.
-  Future<String?> _fetchAndSyncToken() async {
+  /// Fetches full FCM registration token for firebase-admin compatibility.
+  Future<String?> _fetchFcmToken() async {
     try {
-      await FirebaseMessaging.instance
-          .register()
-          .timeout(const Duration(seconds: 4));
-      return _fcmToken;
+      final token = await FirebaseMessaging.instance
+          // ignore: deprecated_member_use
+          .getToken()
+          .timeout(const Duration(seconds: 10));
+      if (token != null && token.isNotEmpty) {
+        _fcmToken = token;
+        return token;
+      }
     } catch (e) {
-      debugPrint('[FCM] Error registering token: $e');
-      return null;
+      debugPrint('[FCM] Error fetching FCM token: $e');
+    }
+    return null;
+  }
+
+  Future<void> _persistAndUploadToken(String token) async {
+    _fcmToken = token;
+    final accessToken = await _tokenStorage.getAccessToken();
+    if (accessToken == null || accessToken.isEmpty) return;
+    if (_syncedToken == token && _syncedAccessToken == accessToken) return;
+
+    final ok = await _authService.registerDeviceToken(token);
+    if (ok) {
+      _syncedToken = token;
+      _syncedAccessToken = accessToken;
     }
   }
 
-  /// Manually syncs token (e.g. right after a user logs in).
+  /// Ensures Firebase Messaging is initialized and syncs token for the current logged-in session.
   Future<void> syncTokenWithBackend() async {
-    if (_fcmToken != null) {
-      await _authService.registerDeviceToken(_fcmToken!);
-    } else {
-      await _fetchAndSyncToken();
+    try {
+      await initialize();
+      final token = _fcmToken ?? await _fetchFcmToken();
+      if (token != null && token.isNotEmpty) {
+        await _persistAndUploadToken(token);
+      }
+    } catch (e) {
+      debugPrint('[FCM] syncTokenWithBackend failed: $e');
     }
   }
 
@@ -179,9 +210,12 @@ class NotificationService {
   Future<void> unregisterOnLogout() async {
     try {
       _fcmToken = null;
+      _syncedToken = null;
+      _syncedAccessToken = null;
       await FirebaseMessaging.instance
-          .unregister()
-          .timeout(const Duration(seconds: 2));
+          // ignore: deprecated_member_use
+          .deleteToken()
+          .timeout(const Duration(seconds: 3));
     } catch (e) {
       debugPrint('[FCM] Error during logout token revocation: $e');
     }
@@ -202,7 +236,7 @@ class NotificationService {
           _channel.id,
           _channel.name,
           channelDescription: _channel.description,
-          icon: '@mipmap/launcher_icon',
+          icon: '@drawable/ic_stat_notification',
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,

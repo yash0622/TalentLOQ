@@ -3,9 +3,10 @@ import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
-import '../../theme/app_colors.dart';
-import '../../widgets/app_avatar.dart';
 import '../../services/interview_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../widgets/app_avatar.dart';
+import '../../widgets/app_ui.dart';
 
 class InterviewSchedulingScreen extends StatefulWidget {
   final Candidate? candidate;
@@ -22,96 +23,109 @@ class InterviewSchedulingScreen extends StatefulWidget {
   });
 
   @override
-  State<InterviewSchedulingScreen> createState() => _InterviewSchedulingScreenState();
+  State<InterviewSchedulingScreen> createState() =>
+      _InterviewSchedulingScreenState();
 }
 
 class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
   int _selectedDateIndex = 0;
   int _selectedTimeIndex = 0;
   int _selectedTypeIndex = 0;
+  bool _isSubmitting = false;
 
-  final List<String> _dates = [
+  final List<String> _dates = const [
     'Thu, Jul 24',
     'Fri, Jul 25',
     'Mon, Jul 28',
     'Tue, Jul 29',
   ];
 
-  final List<String> _times = [
+  final List<String> _times = const [
     '10:00 AM - 10:45 AM',
     '11:30 AM - 12:15 PM',
     '02:00 PM - 02:45 PM',
     '04:00 PM - 04:45 PM',
   ];
 
-  final List<String> _interviewTypes = [
-    'Technical System Design',
-    'Live Coding & Data Structures',
-    'Behavioral & Culture Fit',
+  final List<String> _interviewTypes = const [
+    'System design',
+    'Live coding',
+    'Behavioral interview',
   ];
+
+  Future<void> _submitBooking(Candidate targetCandidate) async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    HapticFeedback.lightImpact();
+
+    try {
+      await InterviewService().scheduleInterview(
+        studentId: targetCandidate.id,
+        candidateName: targetCandidate.name,
+        date: _dates[_selectedDateIndex],
+        timeSlot: _times[_selectedTimeIndex],
+        interviewType: _interviewTypes[_selectedTypeIndex],
+      );
+
+      if (mounted) {
+        AppToast.show(
+          context,
+          'Interview scheduled with ${targetCandidate.name} for ${_dates[_selectedDateIndex]}.',
+          isSuccess: true,
+        );
+        widget.onBookedSuccess();
+      }
+    } catch (_) {
+      if (mounted) {
+        AppToast.show(
+          context,
+          'Couldn\'t schedule interview. Check your connection and try again.',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final targetCandidate = widget.candidate ?? (MockData.candidates.isNotEmpty ? MockData.candidates[0] : null);
+    final targetCandidate = widget.candidate ??
+        (MockData.candidates.isNotEmpty ? MockData.candidates[0] : null);
 
     return Scaffold(
       appBar: widget.showAppBar
           ? AppBar(
               leading: IconButton(
+                tooltip: 'Back',
                 icon: const Icon(Icons.arrow_back_rounded),
                 onPressed: widget.onBack,
               ),
-              title: const Text('Schedule Interview'),
+              title: const Text('Schedule interview'),
             )
           : null,
       body: targetCandidate == null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.person_search_rounded, size: 48, color: AppColors.lightTextSecondary),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'No Candidate Selected',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Please select a candidate from the Candidate Validation Dashboard to schedule an interview drive.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton.icon(
-                          onPressed: widget.onBack,
-                          icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                          label: const Text('Back to Dashboard'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+          ? SafeArea(
+              child: EmptyState(
+                icon: Icons.person_search_rounded,
+                message: 'No candidate selected',
+                subtitle: 'Choose a candidate first to book a time slot.',
+                actionLabel: 'Back',
+                onAction: widget.onBack,
               ),
             )
           : Column(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Candidate Summary Card
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
+                  child: SafeArea(
+                    bottom: false,
+                    child: SingleChildScrollView(
+                      padding: AppSpacing.screen(context),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppCard(
                             child: Row(
                               children: [
                                 AppAvatar(
@@ -119,21 +133,18 @@ class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
                                   imageUrl: targetCandidate.avatarUrl,
                                   fallbackText: targetCandidate.name,
                                 ),
-                                const SizedBox(width: 12),
+                                const SizedBox(width: AppSpacing.md),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         targetCandidate.name,
-                                        style: theme.textTheme.titleMedium?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 15,
-                                        ),
+                                        style: theme.textTheme.titleMedium,
                                       ),
                                       Text(
                                         targetCandidate.roleTitle,
-                                        style: theme.textTheme.bodyMedium?.copyWith(fontSize: 12),
+                                        style: theme.textTheme.bodyMedium,
                                       ),
                                     ],
                                   ),
@@ -141,217 +152,146 @@ class _InterviewSchedulingScreenState extends State<InterviewSchedulingScreen> {
                               ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 18),
-
-                  // Select Date Section
-                  Text(
-                    '1. Select Date',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: List.generate(_dates.length, (index) {
-                      final isSelected = _selectedDateIndex == index;
-                      return Expanded(
-                        child: AppScaleOnTap(
-                          enableHaptics: true,
-                          pressedScale: 0.96,
-                          onTap: () => setState(() => _selectedDateIndex = index),
-                          child: AnimatedContainer(
-                            duration: AppMotion.duration(context, AppMotion.fast),
-                            curve: AppMotion.standard,
-                            margin: EdgeInsets.only(right: index == _dates.length - 1 ? 0 : 6),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? (isDark ? AppColors.darkPrimaryContainer : AppColors.lightPrimary)
-                                  : (isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurfaceContainerLow),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected
-                                    ? AppColors.lightPrimary
-                                    : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-                              ),
-                            ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: Text(
-                                  _dates[index],
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
+                          const SizedBox(height: AppSpacing.xl),
+                          const SectionHeader(title: 'Select date'),
+                          const SizedBox(height: AppSpacing.md),
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: List.generate(_dates.length, (index) {
+                              final isSelected = _selectedDateIndex == index;
+                              return ChoiceChip(
+                                label: Text(_dates[index]),
+                                selected: isSelected,
+                                onSelected: _isSubmitting
+                                    ? null
+                                    : (_) {
+                                        HapticFeedback.selectionClick();
+                                        setState(() => _selectedDateIndex = index);
+                                      },
+                              );
+                            }),
+                          ),
+                          const SizedBox(height: AppSpacing.xl),
+                          const SectionHeader(title: 'Select time slot'),
+                          const SizedBox(height: AppSpacing.md),
+                          ListView.separated(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: _times.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: AppSpacing.sm),
+                            itemBuilder: (context, index) {
+                              final isSelected = _selectedTimeIndex == index;
+                              return InkWell(
+                                onTap: _isSubmitting
+                                    ? null
+                                    : () {
+                                        HapticFeedback.selectionClick();
+                                        setState(() => _selectedTimeIndex = index);
+                                      },
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.cardRadius,
+                                ),
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minHeight: AppSpacing.minTapTarget,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.lg,
+                                    vertical: AppSpacing.md,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color: isSelected
-                                        ? Colors.white
-                                        : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+                                        ? theme.colorScheme.primary.withValues(alpha: 0.08)
+                                        : theme.colorScheme.surface,
+                                    borderRadius: BorderRadius.circular(
+                                      AppSpacing.cardRadius,
+                                    ),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? theme.colorScheme.primary
+                                          : theme.colorScheme.outlineVariant,
+                                      width: isSelected ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isSelected
+                                            ? Icons.radio_button_checked_rounded
+                                            : Icons.radio_button_off_rounded,
+                                        color: isSelected
+                                            ? theme.colorScheme.primary
+                                            : theme.colorScheme.outline,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: AppSpacing.md),
+                                      Expanded(
+                                        child: Text(
+                                          _times[index],
+                                          style: theme.textTheme.bodyMedium?.copyWith(
+                                            color: theme.colorScheme.onSurface,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 18),
-
-                  // Select Time Slot Section
-                  Text(
-                    '2. Select Time Slot',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _times.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final isSelected = _selectedTimeIndex == index;
-                      return InkWell(
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          setState(() => _selectedTimeIndex = index);
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        child: AnimatedContainer(
-                          duration: AppMotion.duration(context, AppMotion.fast),
-                          curve: AppMotion.standard,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? (isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer)
-                                : (isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurface),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isSelected
-                                  ? AppColors.lightPrimary
-                                  : (isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-                              width: isSelected ? 1.5 : 1,
-                            ),
+                          const SizedBox(height: AppSpacing.xl),
+                          const SectionHeader(title: 'Format'),
+                          const SizedBox(height: AppSpacing.md),
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: List.generate(_interviewTypes.length, (index) {
+                              final isSelected = _selectedTypeIndex == index;
+                              return ChoiceChip(
+                                label: Text(_interviewTypes[index]),
+                                selected: isSelected,
+                                onSelected: _isSubmitting
+                                    ? null
+                                    : (_) {
+                                        HapticFeedback.selectionClick();
+                                        setState(() => _selectedTypeIndex = index);
+                                      },
+                              );
+                            }),
                           ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                                color: isSelected ? AppColors.lightPrimary : theme.hintColor,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                _times[index],
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 18),
-
-                  // Select Interview Type Section
-                  Text(
-                    '3. Interview Type',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Column(
-                    children: List.generate(_interviewTypes.length, (index) {
-                      final isSelected = _selectedTypeIndex == index;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: ChoiceChip(
-                          label: Text(_interviewTypes[index]),
-                          selected: isSelected,
-                          onSelected: (_) {
-                            HapticFeedback.lightImpact();
-                            setState(() => _selectedTypeIndex = index);
-                          },
-                          selectedColor: isDark ? AppColors.darkPrimaryContainer : AppColors.lightPrimary,
-                          labelStyle: TextStyle(
-                            color: isSelected
-                                ? Colors.white
-                                : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12,
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Confirm Action (Sleek Compact Footer)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-              border: Border(
-                top: BorderSide(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
-            ),
-            child: SafeArea(
-              top: false,
-              child: ElevatedButton(
-                onPressed: () async {
-                  await HapticFeedback.lightImpact();
-                  final targetName = targetCandidate.name;
-                  final targetId = targetCandidate.id;
-
-                  await InterviewService().scheduleInterview(
-                    studentId: targetId,
-                    candidateName: targetName,
-                    date: _dates[_selectedDateIndex],
-                    timeSlot: _times[_selectedTimeIndex],
-                    interviewType: _interviewTypes[_selectedTypeIndex],
-                  );
-
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Interview scheduled with $targetName on ${_dates[_selectedDateIndex]} at ${_times[_selectedTimeIndex]}!',
-                        ),
-                        backgroundColor: AppColors.success,
+                          const SizedBox(height: AppSpacing.xl),
+                        ],
                       ),
-                    );
-                    widget.onBookedSuccess();
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(42),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
                 ),
-                child: const Text(
-                  'Confirm & Send Calendar Invite',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: AppSpacing.horizontal(context),
+                    vertical: AppSpacing.md,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    border: Border(
+                      top: BorderSide(color: theme.colorScheme.outlineVariant),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: AppButton.primary(
+                      label: 'Schedule interview',
+                      isLoading: _isSubmitting,
+                      onPressed: () => _submitBooking(targetCandidate),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }

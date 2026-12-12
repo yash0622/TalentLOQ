@@ -9,18 +9,7 @@ class MockData {
   static final List<Conversation> conversations = [];
 
   // Map of conversation ID to message history
-  static final Map<String, List<ChatMessage>> conversationMessages = {
-    'ai_bot': [
-      ChatMessage(
-        id: 'welcome_ai_bot',
-        senderId: 'ai_bot',
-        senderName: 'Placement Assistant',
-        text: 'Hello! I am your Placement Assistant.\n\nTell me what opportunities you want me to monitor and apply for in natural English.\n\nExample:\n"Apply for upcoming companies matching my skills, with a salary package of 3–4 LPA."',
-        time: 'Always Active',
-        isMe: false,
-      ),
-    ],
-  };
+  static final Map<String, List<ChatMessage>> conversationMessages = {};
 
   static final List<ChatMessage> chatMessages = [];
   static final List<InterviewSlot> interviewSlots = [];

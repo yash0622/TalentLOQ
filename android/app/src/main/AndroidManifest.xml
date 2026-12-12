@@ -46,10 +46,7 @@
             android:value="high_importance_channel" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@mipmap/launcher_icon" />
-        <meta-data
-            android:name="firebase_messaging_installation_id_enabled"
-            android:value="true" />
+            android:resource="@drawable/ic_stat_notification" />
     </application>
 
     <!-- Declarations for opening external web links, PDF readers, and gallery viewers -->

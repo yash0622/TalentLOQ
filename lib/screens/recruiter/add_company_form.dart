@@ -1,23 +1,20 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../core/motion/app_motion.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/recruiter_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/app_ui.dart';
 
 class AddCompanyForm extends StatefulWidget {
   final Map<String, dynamic>? initialListing;
   final VoidCallback? onSuccess;
 
-  const AddCompanyForm({
-    super.key,
-    this.initialListing,
-    this.onSuccess,
-  });
+  const AddCompanyForm({super.key, this.initialListing, this.onSuccess});
 
   @override
   State<AddCompanyForm> createState() => _AddCompanyFormState();
@@ -30,7 +27,6 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   int _currentStep = 0;
   bool _isSubmitting = false;
 
-  // Step 1 Controllers
   late TextEditingController _companyNameController;
   late TextEditingController _companyEmailController;
   late TextEditingController _jobTitleController;
@@ -42,7 +38,6 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   late TextEditingController _ctcMaxController;
   late TextEditingController _stipendController;
 
-  // Step 2 Controllers
   late TextEditingController _descriptionController;
   late TextEditingController _responsibilitiesController;
   late TextEditingController _requiredSkillsController;
@@ -50,7 +45,6 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   late TextEditingController _qualificationsController;
   late TextEditingController _additionalReqsController;
 
-  // Step 3 Controllers
   List<String> _selectedCourses = [];
   final TextEditingController _newCourseController = TextEditingController();
   late TextEditingController _cgpaController;
@@ -59,11 +53,9 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   bool _reqJobInterest = false;
   bool _reqInternshipInterest = false;
 
-  // Step 4 Selection Process Rounds
   List<Map<String, dynamic>> _selectionRounds = [];
   final TextEditingController _newRoundController = TextEditingController();
 
-  // Step 5 Controllers
   DateTime? _selectedScheduleDateTime;
   DateTime? _selectedDeadlineDateTime;
   late TextEditingController _bondTimeController;
@@ -72,9 +64,9 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   String? _pickedPdfName;
   bool _isPublished = true;
 
-  final List<String> _stepTitles = [
-    'Basic Info',
-    'Role Details',
+  static const List<String> _stepTitles = [
+    'Basic info',
+    'Role details',
     'Eligibility',
     'Rounds',
     'Schedule & PDF',
@@ -85,51 +77,84 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
     super.initState();
     final d = widget.initialListing;
 
-    // Completely clean manual fill if creating new listing
-    _companyNameController = TextEditingController(text: d?['company_name'] ?? '');
-    _companyEmailController = TextEditingController(text: d?['company_email'] ?? '');
-    _jobTitleController = TextEditingController(text: d?['interview_job'] ?? d?['drive_title'] ?? '');
+    _companyNameController = TextEditingController(
+      text: d?['company_name'] ?? '',
+    );
+    _companyEmailController = TextEditingController(
+      text: d?['company_email'] ?? '',
+    );
+    _jobTitleController = TextEditingController(
+      text: d?['interview_job'] ?? d?['drive_title'] ?? '',
+    );
     _mode = d?['mode'] ?? 'on_campus';
     _employmentType = d?['employment_type'] ?? 'full_time';
-    _locationController = TextEditingController(text: d?['location'] ?? d?['interview_venue'] ?? '');
+    _locationController = TextEditingController(
+      text: d?['location'] ?? d?['interview_venue'] ?? '',
+    );
     _schoolTagController = TextEditingController(text: d?['school_tag'] ?? '');
-    _ctcMinController = TextEditingController(text: d?['ctc_min'] != null ? d!['ctc_min'].toString() : '');
-    _ctcMaxController = TextEditingController(text: d?['ctc_max'] != null ? d!['ctc_max'].toString() : '');
-    _stipendController = TextEditingController(text: d?['stipend'] != null ? d!['stipend'].toString() : '');
+    _ctcMinController = TextEditingController(
+      text: d?['ctc_min'] != null ? d!['ctc_min'].toString() : '',
+    );
+    _ctcMaxController = TextEditingController(
+      text: d?['ctc_max'] != null ? d!['ctc_max'].toString() : '',
+    );
+    _stipendController = TextEditingController(
+      text: d?['stipend'] != null ? d!['stipend'].toString() : '',
+    );
 
-    _descriptionController = TextEditingController(text: d?['description'] ?? '');
-    _responsibilitiesController = TextEditingController(text: (d?['key_responsibilities'] as List?)?.join(', ') ?? '');
-    _requiredSkillsController = TextEditingController(text: (d?['required_skills'] as List?)?.join(', ') ?? '');
-    _preferredSkillsController = TextEditingController(text: (d?['preferred_skills'] as List?)?.join(', ') ?? '');
-    _qualificationsController = TextEditingController(text: d?['qualifications'] ?? '');
-    _additionalReqsController = TextEditingController(text: d?['additional_requirements'] ?? '');
+    _descriptionController = TextEditingController(
+      text: d?['description'] ?? '',
+    );
+    _responsibilitiesController = TextEditingController(
+      text: (d?['key_responsibilities'] as List?)?.join(', ') ?? '',
+    );
+    _requiredSkillsController = TextEditingController(
+      text: (d?['required_skills'] as List?)?.join(', ') ?? '',
+    );
+    _preferredSkillsController = TextEditingController(
+      text: (d?['preferred_skills'] as List?)?.join(', ') ?? '',
+    );
+    _qualificationsController = TextEditingController(
+      text: d?['qualifications'] ?? '',
+    );
+    _additionalReqsController = TextEditingController(
+      text: d?['additional_requirements'] ?? '',
+    );
 
     if (d?['eligible_courses'] != null) {
       _selectedCourses = List<String>.from(d!['eligible_courses']);
-    } else {
-      _selectedCourses = [];
     }
 
-    _cgpaController = TextEditingController(text: (d?['cgpa_criteria'] ?? d?['min_cgpa']) != null ? (d?['cgpa_criteria'] ?? d?['min_cgpa']).toString() : '');
+    _cgpaController = TextEditingController(
+      text: (d?['cgpa_criteria'] ?? d?['min_cgpa']) != null
+          ? (d?['cgpa_criteria'] ?? d?['min_cgpa']).toString()
+          : '',
+    );
 
     if (d?['selection_process'] != null) {
       _selectionRounds = List<Map<String, dynamic>>.from(
-        (d!['selection_process'] as List).map((r) => Map<String, dynamic>.from(r as Map)),
+        (d!['selection_process'] as List).map(
+          (r) => Map<String, dynamic>.from(r as Map),
+        ),
       );
-    } else {
-      _selectionRounds = [];
     }
 
     if (d?['placement_policy_flags'] != null) {
-      final flags = Map<String, dynamic>.from(d!['placement_policy_flags'] as Map);
+      final flags = Map<String, dynamic>.from(
+        d!['placement_policy_flags'] as Map,
+      );
       _reqAccess = flags['requires_placement_access'] ?? false;
       _reqEligible = flags['requires_placement_eligible'] ?? false;
       _reqJobInterest = flags['requires_job_interest'] ?? false;
       _reqInternshipInterest = flags['requires_internship_interest'] ?? false;
     }
 
-    _bondTimeController = TextEditingController(text: d?['bond_time'] ?? d?['bond_details'] ?? '');
-    _venueController = TextEditingController(text: d?['interview_venue'] ?? d?['location'] ?? '');
+    _bondTimeController = TextEditingController(
+      text: d?['bond_time'] ?? d?['bond_details'] ?? '',
+    );
+    _venueController = TextEditingController(
+      text: d?['interview_venue'] ?? d?['location'] ?? '',
+    );
     _isPublished = (d?['status'] ?? 'published') == 'published';
     if (d?['pdf_url'] != null || d?['attachment_pdf_url'] != null) {
       final url = (d?['pdf_url'] ?? d?['attachment_pdf_url']) as String;
@@ -173,9 +198,7 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   }
 
   void _removeCourse(String course) {
-    setState(() {
-      _selectedCourses.remove(course);
-    });
+    setState(() => _selectedCourses.remove(course));
   }
 
   Future<void> _pickPdf() async {
@@ -190,10 +213,10 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
           _pickedPdfName = result.single.name;
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('File picker error: $e')),
+          const SnackBar(content: Text('Could not pick PDF file.')),
         );
       }
     }
@@ -205,13 +228,13 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
         final res = await OpenFilex.open(_pickedPdfPath!);
         if (res.type != ResultType.done && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not open PDF: ${res.message}')),
+            SnackBar(content: Text('Could not open PDF (${res.message}).')),
           );
         }
-      } catch (e) {
+      } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error opening PDF: $e')),
+            const SnackBar(content: Text('Could not open PDF.')),
           );
         }
       }
@@ -222,7 +245,7 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
       } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not open PDF URL: $url')),
+            const SnackBar(content: Text('Could not open brochure link.')),
           );
         }
       }
@@ -233,13 +256,13 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
-      initialDate: _selectedScheduleDateTime ?? now.add(const Duration(days: 7)),
+      initialDate:
+          _selectedScheduleDateTime ?? now.add(const Duration(days: 7)),
       firstDate: now,
       lastDate: now.add(const Duration(days: 365)),
     );
-    if (date == null) return;
+    if (date == null || !mounted) return;
 
-    if (!mounted) return;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_selectedScheduleDateTime ?? now),
@@ -247,7 +270,13 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
     if (time == null) return;
 
     setState(() {
-      _selectedScheduleDateTime = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      _selectedScheduleDateTime = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
     });
   }
 
@@ -255,14 +284,21 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
     final now = DateTime.now();
     final date = await showDatePicker(
       context: context,
-      initialDate: _selectedDeadlineDateTime ?? now.add(const Duration(days: 5)),
+      initialDate:
+          _selectedDeadlineDateTime ?? now.add(const Duration(days: 5)),
       firstDate: now,
       lastDate: now.add(const Duration(days: 365)),
     );
     if (date == null) return;
 
     setState(() {
-      _selectedDeadlineDateTime = DateTime(date.year, date.month, date.day, 23, 59);
+      _selectedDeadlineDateTime = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        23,
+        59,
+      );
     });
   }
 
@@ -288,25 +324,41 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   }
 
   Future<void> _submitListing() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!(_formKey.currentState?.validate() ?? true)) return;
 
     setState(() => _isSubmitting = true);
 
     final isEdit = widget.initialListing != null;
-    final listingId = widget.initialListing?['listing_id'] ?? widget.initialListing?['drive_id'];
+    final listingId =
+        widget.initialListing?['listing_id'] ??
+        widget.initialListing?['drive_id'];
 
     final scheduleStr = _selectedScheduleDateTime != null
         ? DateFormat('MMM dd, yyyy • hh:mm a').format(_selectedScheduleDateTime!)
-        : (widget.initialListing?['interview_datetime'] ?? widget.initialListing?['schedule_datetime'] ?? 'To Be Scheduled');
+        : (widget.initialListing?['interview_datetime'] ??
+              widget.initialListing?['schedule_datetime'] ??
+              'To be scheduled');
 
     final deadlineStr = _selectedDeadlineDateTime != null
         ? DateFormat('MMM dd, yyyy').format(_selectedDeadlineDateTime!)
         : (widget.initialListing?['registration_deadline'] ?? 'Open');
 
     final cgpaVal = double.tryParse(_cgpaController.text) ?? 0.0;
-    final keyResps = _responsibilitiesController.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-    final reqSkills = _requiredSkillsController.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-    final prefSkills = _preferredSkillsController.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+    final keyResps = _responsibilitiesController.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final reqSkills = _requiredSkillsController.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final prefSkills = _preferredSkillsController.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
 
     final policyFlagsMap = {
       'requires_placement_access': _reqAccess,
@@ -315,7 +367,7 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
       'requires_internship_interest': _reqInternshipInterest,
     };
 
-    bool success = false;
+    var success = false;
 
     if (isEdit && listingId != null) {
       success = await _recruiterService.editCompanyListing(listingId, {
@@ -365,9 +417,12 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
         'location': _venueController.text.trim(),
         'cgpa_criteria': cgpaVal.toString(),
         'min_cgpa': cgpaVal.toString(),
-        'ctc_min': (double.tryParse(_ctcMinController.text.trim()) ?? 6.0).toString(),
-        'ctc_max': (double.tryParse(_ctcMaxController.text.trim()) ?? 12.0).toString(),
-        if (_stipendController.text.trim().isNotEmpty && double.tryParse(_stipendController.text.trim()) != null)
+        'ctc_min': (double.tryParse(_ctcMinController.text.trim()) ?? 6.0)
+            .toString(),
+        'ctc_max': (double.tryParse(_ctcMaxController.text.trim()) ?? 12.0)
+            .toString(),
+        if (_stipendController.text.trim().isNotEmpty &&
+            double.tryParse(_stipendController.text.trim()) != null)
           'stipend': double.parse(_stipendController.text.trim()).toString(),
         'mode': _mode,
         'employment_type': _employmentType,
@@ -379,37 +434,49 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
         'required_skills_json': jsonEncode(reqSkills),
       };
 
-      success = await _recruiterService.createCompanyListing(mapData, _pickedPdfPath);
+      success = await _recruiterService.createCompanyListing(
+        mapData,
+        _pickedPdfPath,
+      );
     }
 
+    if (!mounted) return;
     setState(() => _isSubmitting = false);
+    final semantics = AppSemanticColors.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
 
-    if (mounted) {
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(isEdit ? 'Company listing updated!' : 'Company listing published successfully!'),
-            backgroundColor: AppColors.success,
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isEdit ? 'Listing updated.' : 'Listing created.'),
+          backgroundColor: semantics.success,
+        ),
+      );
+      widget.onSuccess?.call();
+      Navigator.maybePop(context);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Could not save listing. Check the fields and try again.',
           ),
-        );
-        widget.onSuccess?.call();
-        Navigator.maybePop(context);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to save listing. Please check required fields.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
+          backgroundColor: errorColor,
+        ),
+      );
     }
   }
 
-  // Scrollable custom step header bar preventing 303px right overflow
-  Widget _buildStepHeader(bool isDark) {
+  Widget _buildStepHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpacing.md,
+        horizontal: AppSpacing.lg,
+      ),
+      color: scheme.surface,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -417,55 +484,31 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
             final isActive = index == _currentStep;
             final isCompleted = index < _currentStep;
 
-            return InkWell(
-              onTap: () => setState(() => _currentStep = index),
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                margin: const EdgeInsets.only(right: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? AppColors.lightPrimary
+            return Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: ChoiceChip(
+                selected: isActive,
+                onSelected: (_) {
+                  if (index <= _currentStep ||
+                      (_formKey.currentState?.validate() ?? true)) {
+                    setState(() => _currentStep = index);
+                  }
+                },
+                avatar: CircleAvatar(
+                  backgroundColor: isActive
+                      ? scheme.onPrimary
                       : isCompleted
-                          ? AppColors.primaryLightBg
-                          : (isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer),
-                  borderRadius: BorderRadius.circular(20),
-                  border: isActive ? Border.all(color: AppColors.lightPrimary, width: 1.5) : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleAvatar(
-                      radius: 10,
-                      backgroundColor: isActive
-                          ? Colors.white
-                          : isCompleted
-                              ? AppColors.lightPrimary
-                              : AppColors.lightTextSecondary.withValues(alpha: 0.3),
-                      child: Text(
-                        '${index + 1}',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: isActive ? AppColors.lightPrimary : Colors.white,
-                        ),
-                      ),
+                      ? scheme.primary
+                      : semantics.textSecondary.withValues(alpha: 0.25),
+                  child: Text(
+                    '${index + 1}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: isActive ? scheme.primary : scheme.onPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _stepTitles[index],
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: (isActive || isCompleted) ? FontWeight.bold : FontWeight.normal,
-                        color: isActive
-                            ? Colors.white
-                            : isCompleted
-                                ? AppColors.lightPrimary
-                                : AppColors.lightTextSecondary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
+                label: Text(_stepTitles[index]),
               ),
             );
           }),
@@ -494,61 +537,91 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   Widget _buildStep1BasicInfo() {
     return Column(
       children: [
-        TextFormField(
+        AppTextField(
           controller: _companyNameController,
-          decoration: const InputDecoration(labelText: 'Company Name', prefixIcon: Icon(Icons.business_rounded)),
-          validator: (val) => val == null || val.trim().isEmpty ? 'Enter company name' : null,
+          label: 'Company name',
+          prefixIcon: Icons.business_rounded,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          validator: (val) =>
+              val == null || val.trim().isEmpty ? 'Enter company name' : null,
         ),
-        const SizedBox(height: 12),
-        TextFormField(
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
           controller: _companyEmailController,
-          decoration: const InputDecoration(labelText: 'HR Email Contact', prefixIcon: Icon(Icons.email_rounded)),
-          validator: (val) => val == null || val.trim().isEmpty ? 'Enter HR email' : null,
+          label: 'HR contact email',
+          prefixIcon: Icons.email_rounded,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          validator: (val) =>
+              val == null || val.trim().isEmpty ? 'Enter HR email' : null,
         ),
-        const SizedBox(height: 12),
-        TextFormField(
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
           controller: _jobTitleController,
-          decoration: const InputDecoration(labelText: 'Job Position / Title', prefixIcon: Icon(Icons.work_rounded)),
-          validator: (val) => val == null || val.trim().isEmpty ? 'Enter position title' : null,
+          label: 'Role title',
+          prefixIcon: Icons.work_rounded,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          validator: (val) =>
+              val == null || val.trim().isEmpty ? 'Enter role title' : null,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         DropdownButtonFormField<String>(
           initialValue: _mode,
-          decoration: const InputDecoration(labelText: 'Listing Mode', prefixIcon: Icon(Icons.meeting_room_rounded)),
+          decoration: const InputDecoration(
+            labelText: 'Mode',
+            prefixIcon: Icon(Icons.meeting_room_rounded),
+          ),
           items: const [
-            DropdownMenuItem(value: 'on_campus', child: Text('On Campus')),
-            DropdownMenuItem(value: 'off_campus', child: Text('Off Campus')),
-            DropdownMenuItem(value: 'virtual', child: Text('Virtual / Remote')),
+            DropdownMenuItem(value: 'on_campus', child: Text('On campus')),
+            DropdownMenuItem(value: 'off_campus', child: Text('Off campus')),
+            DropdownMenuItem(value: 'virtual', child: Text('Remote')),
           ],
           onChanged: (val) => setState(() => _mode = val ?? 'on_campus'),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         DropdownButtonFormField<String>(
           initialValue: _employmentType,
-          decoration: const InputDecoration(labelText: 'Employment Type', prefixIcon: Icon(Icons.work_history_rounded)),
+          decoration: const InputDecoration(
+            labelText: 'Employment type',
+            prefixIcon: Icon(Icons.work_history_rounded),
+          ),
           items: const [
-            DropdownMenuItem(value: 'full_time', child: Text('Full-Time')),
-            DropdownMenuItem(value: 'internship', child: Text('Internship Only')),
-            DropdownMenuItem(value: 'internship_and_full_time', child: Text('Internship + Full-Time')),
+            DropdownMenuItem(value: 'full_time', child: Text('Full-time')),
+            DropdownMenuItem(value: 'internship', child: Text('Internship')),
+            DropdownMenuItem(
+              value: 'internship_and_full_time',
+              child: Text('Internship + Full-time'),
+            ),
           ],
-          onChanged: (val) => setState(() => _employmentType = val ?? 'full_time'),
+          onChanged: (val) =>
+              setState(() => _employmentType = val ?? 'full_time'),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         Row(
           children: [
             Expanded(
-              child: TextFormField(
+              child: AppTextField(
                 controller: _ctcMinController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Min CTC (₹ LPA)', prefixIcon: Icon(Icons.currency_rupee_rounded)),
+                label: 'Min CTC (LPA)',
+                prefixIcon: Icons.currency_rupee_rounded,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                textInputAction: TextInputAction.next,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.md),
             Expanded(
-              child: TextFormField(
+              child: AppTextField(
                 controller: _ctcMaxController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Max CTC (₹ LPA)', prefixIcon: Icon(Icons.currency_rupee_rounded)),
+                label: 'Max CTC (LPA)',
+                prefixIcon: Icons.currency_rupee_rounded,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                textInputAction: TextInputAction.done,
               ),
             ),
           ],
@@ -560,103 +633,116 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   Widget _buildStep2RoleDetails() {
     return Column(
       children: [
-        TextFormField(
+        AppTextField(
           controller: _descriptionController,
+          label: 'Job description',
           maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Job Overview & Role Description'),
-          validator: (val) => val == null || val.trim().isEmpty ? 'Enter description' : null,
+          textCapitalization: TextCapitalization.sentences,
+          validator: (val) =>
+              val == null || val.trim().isEmpty ? 'Enter description' : null,
         ),
-        const SizedBox(height: 12),
-        TextFormField(
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
           controller: _responsibilitiesController,
+          label: 'Responsibilities (comma-separated)',
           maxLines: 2,
-          decoration: const InputDecoration(labelText: 'Key Responsibilities (comma-separated)'),
+          textCapitalization: TextCapitalization.sentences,
         ),
-        const SizedBox(height: 12),
-        TextFormField(
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
           controller: _requiredSkillsController,
-          decoration: const InputDecoration(labelText: 'Required Skills (comma-separated)'),
+          label: 'Required skills (comma-separated)',
+          textCapitalization: TextCapitalization.words,
         ),
-        const SizedBox(height: 12),
-        TextFormField(
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
           controller: _qualificationsController,
-          decoration: const InputDecoration(labelText: 'Required Qualifications'),
+          label: 'Qualifications',
+          textCapitalization: TextCapitalization.sentences,
         ),
       ],
     );
   }
 
   Widget _buildStep3Eligibility() {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Eligible Programs / Courses:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        const SizedBox(height: 6),
+        Text('Eligible courses', style: theme.textTheme.titleSmall),
+        const SizedBox(height: AppSpacing.sm),
         if (_selectedCourses.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
-            child: Text('No courses added yet. Type course names below (e.g. B.Tech CSE, BCA, MBA).', style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary)),
+          Text(
+            'Add courses below (e.g. B.Tech CSE, BCA, MBA).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: semantics.textSecondary,
+            ),
           )
         else
           Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: _selectedCourses.map((course) {
-              return Chip(
-                label: Text(course, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                backgroundColor: AppColors.primaryLightBg,
-                deleteIcon: const Icon(Icons.cancel_rounded, size: 16, color: AppColors.lightPrimary),
-                onDeleted: () => _removeCourse(course),
-              );
-            }).toList(),
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: _selectedCourses
+                .map(
+                  (course) => Chip(
+                    label: Text(course),
+                    onDeleted: () => _removeCourse(course),
+                  ),
+                )
+                .toList(),
           ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.md),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _newCourseController,
+                textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
-                  hintText: 'Enter course name (e.g. B.Tech CSE)',
-                  prefixIcon: Icon(Icons.school_rounded, size: 20),
+                  hintText: 'Course name (e.g. B.Tech CSE)',
+                  prefixIcon: Icon(Icons.school_rounded),
                 ),
                 onSubmitted: (_) => _addCourse(),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.sm),
             IconButton.filled(
               icon: const Icon(Icons.add_rounded),
               onPressed: _addCourse,
-              tooltip: 'Add Course',
+              tooltip: 'Add course',
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        TextFormField(
+        const SizedBox(height: AppSpacing.lg),
+        AppTextField(
           controller: _cgpaController,
+          label: 'Minimum CGPA (0 - 10)',
+          prefixIcon: Icons.grade_rounded,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Minimum CGPA Cutoff (0 - 10)', prefixIcon: Icon(Icons.grade_rounded)),
-          validator: (val) => val == null || val.trim().isEmpty ? 'Enter minimum CGPA' : null,
+          validator: (val) =>
+              val == null || val.trim().isEmpty ? 'Enter minimum CGPA' : null,
         ),
-        const SizedBox(height: 16),
-        const Text('Policy Requirements Flags:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        const SizedBox(height: AppSpacing.lg),
+        Text('Policy checks', style: theme.textTheme.titleSmall),
         SwitchListTile(
-          title: const Text('Requires Active Placement Cell Access', style: TextStyle(fontSize: 12)),
+          title: const Text('Require active placement access'),
           value: _reqAccess,
           onChanged: (val) => setState(() => _reqAccess = val),
         ),
         SwitchListTile(
-          title: const Text('Requires Placement Academic Eligibility', style: TextStyle(fontSize: 12)),
+          title: const Text('Require academic eligibility'),
           value: _reqEligible,
           onChanged: (val) => setState(() => _reqEligible = val),
         ),
         SwitchListTile(
-          title: const Text('Requires Full-Time Job Interest Opt-in', style: TextStyle(fontSize: 12)),
+          title: const Text('Require full-time job opt-in'),
           value: _reqJobInterest,
           onChanged: (val) => setState(() => _reqJobInterest = val),
         ),
         SwitchListTile(
-          title: const Text('Requires Internship Interest Opt-in', style: TextStyle(fontSize: 12)),
+          title: const Text('Require internship opt-in'),
           value: _reqInternshipInterest,
           onChanged: (val) => setState(() => _reqInternshipInterest = val),
         ),
@@ -665,15 +751,23 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   }
 
   Widget _buildStep4Rounds() {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Configure Selection Process Rounds:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        const SizedBox(height: 10),
+        Text('Selection rounds', style: theme.textTheme.titleSmall),
+        const SizedBox(height: AppSpacing.md),
         if (_selectionRounds.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('No rounds added yet. Add your selection process rounds below.', style: TextStyle(fontSize: 12, color: AppColors.lightTextSecondary)),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Text(
+              'No rounds added yet.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: semantics.textSecondary,
+              ),
+            ),
           )
         else
           ListView.builder(
@@ -682,29 +776,39 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
             itemCount: _selectionRounds.length,
             itemBuilder: (context, index) {
               return ListTile(
-                leading: CircleAvatar(
-                  radius: 14,
-                  child: Text('${index + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(radius: 14, child: Text('${index + 1}')),
+                title: Text(
+                  (_selectionRounds[index]['round_name'] ?? 'Round')
+                      .toString(),
                 ),
-                title: Text(_selectionRounds[index]['round_name'] ?? 'Round'),
                 trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error, size: 20),
+                  tooltip: 'Remove round',
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    color: theme.colorScheme.error,
+                  ),
                   onPressed: () => _removeRound(index),
                 ),
               );
             },
           ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.md),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _newRoundController,
-                decoration: const InputDecoration(hintText: 'Add round name (e.g. Technical Interview)'),
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Add round (e.g. Technical interview)',
+                ),
+                onSubmitted: (_) => _addRound(),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpacing.sm),
             IconButton.filled(
+              tooltip: 'Add round',
               icon: const Icon(Icons.add_rounded),
               onPressed: _addRound,
             ),
@@ -715,112 +819,133 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
   }
 
   Widget _buildStep5ScheduleAndPdf() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+    final hasPdf =
+        _pickedPdfPath != null ||
+        widget.initialListing?['attachment_pdf_url'] != null;
 
     return Column(
       children: [
-        TextFormField(
+        AppTextField(
           controller: _venueController,
-          decoration: const InputDecoration(labelText: 'Interview Venue / Platform', prefixIcon: Icon(Icons.location_on_rounded)),
+          label: 'Interview venue or link',
+          prefixIcon: Icons.location_on_rounded,
+          textCapitalization: TextCapitalization.sentences,
         ),
-        const SizedBox(height: 12),
-        TextFormField(
+        const SizedBox(height: AppSpacing.md),
+        AppTextField(
           controller: _bondTimeController,
-          decoration: const InputDecoration(labelText: 'Service Bond Details (e.g. 1 Year)', prefixIcon: Icon(Icons.verified_rounded)),
+          label: 'Service bond (optional)',
+          prefixIcon: Icons.verified_rounded,
         ),
-        const SizedBox(height: 14),
-        ListTile(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant)),
-          leading: const Icon(Icons.calendar_month_rounded, color: AppColors.lightPrimary),
-          title: const Text('Interview Date & Time', style: TextStyle(fontSize: 12)),
-          subtitle: Text(
-            _selectedScheduleDateTime != null
-                ? DateFormat('MMM dd, yyyy • hh:mm a').format(_selectedScheduleDateTime!)
-                : 'Tap to select interview date & time',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
+        const SizedBox(height: AppSpacing.md),
+        AppCard(
           onTap: _pickScheduleDateTime,
-        ),
-        const SizedBox(height: 12),
-        ListTile(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant)),
-          leading: const Icon(Icons.event_busy_rounded, color: AppColors.warning),
-          title: const Text('Registration Deadline', style: TextStyle(fontSize: 12)),
-          subtitle: Text(
-            _selectedDeadlineDateTime != null
-                ? DateFormat('MMM dd, yyyy').format(_selectedDeadlineDateTime!)
-                : 'Tap to select deadline',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          onTap: _pickDeadlineDateTime,
-        ),
-        const SizedBox(height: 14),
-
-        // PDF File Picker & Viewer
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: _pickedPdfPath != null
-                ? (isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer)
-                : null,
-            border: Border.all(color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant),
-            borderRadius: BorderRadius.circular(12),
-          ),
           child: Row(
             children: [
-              IconButton(
-                icon: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.error, size: 28),
-                onPressed: (_pickedPdfPath != null || widget.initialListing?['attachment_pdf_url'] != null)
-                    ? _openPickedPdf
-                    : _pickPdf,
-                tooltip: 'Preview PDF',
-              ),
-              const SizedBox(width: 8),
+              Icon(Icons.calendar_month_rounded, color: scheme.primary),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
-                child: InkWell(
-                  onTap: (_pickedPdfPath != null || widget.initialListing?['attachment_pdf_url'] != null)
-                      ? _openPickedPdf
-                      : _pickPdf,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Job Description PDF Brochure', style: TextStyle(fontSize: 11, color: AppColors.lightTextSecondary)),
-                      Text(
-                        _pickedPdfName ?? (widget.initialListing?['attachment_pdf_url'] != null ? 'Existing Brochure Attached' : 'No PDF file attached yet'),
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Interview date',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
                       ),
-                      if (_pickedPdfPath != null || widget.initialListing?['attachment_pdf_url'] != null)
-                        const Text(
-                          'Tap to view / open PDF',
-                          style: TextStyle(fontSize: 10, color: AppColors.lightPrimary, fontWeight: FontWeight.bold),
-                        ),
-                    ],
-                  ),
+                    ),
+                    Text(
+                      _selectedScheduleDateTime != null
+                          ? DateFormat(
+                              'MMM dd, yyyy • hh:mm a',
+                            ).format(_selectedScheduleDateTime!)
+                          : 'Select date and time',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ],
                 ),
               ),
-              if (_pickedPdfPath != null || widget.initialListing?['attachment_pdf_url'] != null) ...[
-                IconButton(
-                  tooltip: 'View PDF',
-                  icon: const Icon(Icons.visibility_rounded, color: AppColors.lightPrimary),
-                  onPressed: _openPickedPdf,
+              Icon(Icons.chevron_right_rounded, color: semantics.textSecondary),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppCard(
+          onTap: _pickDeadlineDateTime,
+          child: Row(
+            children: [
+              Icon(Icons.event_busy_rounded, color: semantics.warning),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Registration deadline',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      _selectedDeadlineDateTime != null
+                          ? DateFormat(
+                              'MMM dd, yyyy',
+                            ).format(_selectedDeadlineDateTime!)
+                          : 'Select deadline',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-              ],
-              OutlinedButton(
+              ),
+              Icon(Icons.chevron_right_rounded, color: semantics.textSecondary),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppCard(
+          onTap: hasPdf ? _openPickedPdf : _pickPdf,
+          child: Row(
+            children: [
+              Icon(Icons.picture_as_pdf_rounded, color: scheme.error, size: 28),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Job brochure PDF',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      _pickedPdfName ??
+                          (hasPdf ? 'Brochure attached' : 'No PDF selected'),
+                      style: theme.textTheme.titleSmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              AppButton.secondary(
+                label: hasPdf ? 'Replace' : 'Pick PDF',
+                expanded: false,
                 onPressed: _pickPdf,
-                child: Text(_pickedPdfPath != null ? 'Change' : 'Pick PDF'),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.md),
         SwitchListTile(
-          title: const Text('Publish Listing Immediately', style: TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text(_isPublished ? 'Status: PUBLISHED' : 'Status: DRAFT'),
+          title: const Text('Publish immediately'),
+          subtitle: Text(
+            _isPublished ? 'Visible to students' : 'Saved as draft',
+          ),
           value: _isPublished,
-          activeThumbColor: AppColors.success,
           onChanged: (val) => setState(() => _isPublished = val),
         ),
       ],
@@ -829,80 +954,71 @@ class _AddCompanyFormState extends State<AddCompanyForm> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     final isEdit = widget.initialListing != null;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isEdit ? 'Edit Company Listing' : 'Post Company Listing'),
-      ),
+    return AppScreenScaffold(
+      title: isEdit ? 'Edit drive' : 'Post drive',
+      useHorizontalPadding: false,
       body: Form(
         key: _formKey,
         child: Column(
           children: [
-            // Custom Scrollable Step Header (Prevents 303px Overflow)
-            _buildStepHeader(isDark),
-            const Divider(height: 1),
-
-            // Step Body
+            _buildStepHeader(context),
+            Divider(height: 1, color: scheme.outlineVariant),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
+                padding: AppSpacing.screen(context),
                 child: _buildStepContent(),
               ),
             ),
-
-            // Bottom Action Controls
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.horizontal(context),
+                AppSpacing.md,
+                AppSpacing.horizontal(context),
+                AppSpacing.md,
+              ),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                ),
+                color: scheme.surface,
+                border: Border(top: BorderSide(color: scheme.outlineVariant)),
               ),
               child: SafeArea(
                 top: false,
                 child: Row(
                   children: [
+                    if (_currentStep > 0) ...[
+                      Expanded(
+                        child: AppButton.secondary(
+                          label: 'Back',
+                          onPressed: () => setState(() => _currentStep -= 1),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                    ],
                     Expanded(
-                      child: ElevatedButton(
+                      flex: 2,
+                      child: AppButton.primary(
+                        label: _currentStep == 4
+                            ? (isEdit ? 'Save' : 'Publish')
+                            : 'Next',
+                        isLoading: _isSubmitting,
                         onPressed: _isSubmitting
                             ? null
                             : () {
                                 HapticFeedback.lightImpact();
+                                if (!(_formKey.currentState?.validate() ??
+                                    true)) {
+                                  return;
+                                }
                                 if (_currentStep < 4) {
                                   setState(() => _currentStep += 1);
                                 } else {
                                   _submitListing();
                                 }
                               },
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
-                        ),
-                        child: AppLoadingSwitcher(
-                          isLoading: _isSubmitting,
-                          child: Text(_currentStep == 4 ? (isEdit ? 'Update Listing' : 'Submit & Post Listing') : 'Next Step'),
-                        ),
                       ),
                     ),
-                    if (_currentStep > 0) ...[
-                      const SizedBox(width: 12),
-                      OutlinedButton(
-                        onPressed: () {
-                          if (_currentStep > 0) {
-                            setState(() => _currentStep -= 1);
-                          }
-                        },
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(80, 48),
-                        ),
-                        child: const Text('Back'),
-                      ),
-                    ],
                   ],
                 ),
               ),

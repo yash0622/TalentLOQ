@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/motion/app_motion.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
 
 /// Animated shimmer effect widget.
 class AppShimmer extends StatefulWidget {
@@ -12,16 +12,14 @@ class AppShimmer extends StatefulWidget {
   State<AppShimmer> createState() => _AppShimmerState();
 }
 
-class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateMixin {
+class _AppShimmerState extends State<AppShimmer>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: AppMotion.shimmer,
-    );
+    _controller = AnimationController(vsync: this, duration: AppMotion.shimmer);
   }
 
   @override
@@ -47,14 +45,9 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
       return widget.child;
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final baseColor = isDark
-        ? AppColors.darkSurfaceContainerHigh
-        : AppColors.lightSurfaceContainer;
-    final highlightColor = isDark
-        ? AppColors.darkSurfaceVariant.withValues(alpha: 0.8)
-        : AppColors.lightSurface;
+    final scheme = Theme.of(context).colorScheme;
+    final baseColor = scheme.surfaceContainerHighest;
+    final highlightColor = scheme.surface;
 
     return RepaintBoundary(
       child: AnimatedBuilder(
@@ -67,13 +60,11 @@ class _AppShimmerState extends State<AppShimmer> with SingleTickerProviderStateM
               return LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
-                colors: [
-                  baseColor,
-                  highlightColor,
-                  baseColor,
-                ],
+                colors: [baseColor, highlightColor, baseColor],
                 stops: const [0.0, 0.5, 1.0],
-                transform: _SlidingGradientTransform(slidePercent: _controller.value),
+                transform: _SlidingGradientTransform(
+                  slidePercent: _controller.value,
+                ),
               ).createShader(bounds);
             },
             child: child,
@@ -90,11 +81,15 @@ class _SlidingGradientTransform extends GradientTransform {
 
   @override
   Matrix4? transform(Rect bounds, {TextDirection? textDirection}) {
-    return Matrix4.translationValues(bounds.width * (slidePercent * 2 - 1), 0, 0);
+    return Matrix4.translationValues(
+      bounds.width * (slidePercent * 2 - 1),
+      0,
+      0,
+    );
   }
 }
 
-/// Helper rectangular block for skeleton UI items.
+/// Rectangular block for skeleton UI items.
 class SkeletonBox extends StatelessWidget {
   final double? width;
   final double height;
@@ -104,135 +99,152 @@ class SkeletonBox extends StatelessWidget {
     super.key,
     this.width,
     required this.height,
-    this.borderRadius = 8,
+    this.borderRadius = AppSpacing.chipRadius,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(borderRadius),
       ),
     );
   }
 }
 
-/// Skeleton Card matching the real Drive Card layout (OpportunitiesScreen).
+class _SkeletonCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final Color? color;
+
+  const _SkeletonCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(AppSpacing.lg),
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? scheme.surface,
+        borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Skeleton Card matching the real Drive Card layout.
 class DriveCardSkeleton extends StatelessWidget {
   const DriveCardSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return AppShimmer(
-      child: Card(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-          ),
-        ),
-        child: const Padding(
-          padding: EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  SkeletonBox(width: 42, height: 42, borderRadius: 12),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SkeletonBox(width: 140, height: 16),
-                        SizedBox(height: 6),
-                        SkeletonBox(width: 180, height: 14),
-                      ],
-                    ),
+    return const AppShimmer(
+      child: _SkeletonCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SkeletonBox(
+                  width: 42,
+                  height: 42,
+                  borderRadius: AppSpacing.cardRadius,
+                ),
+                SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonBox(width: 140, height: 16),
+                      SizedBox(height: 6),
+                      SkeletonBox(width: 180, height: 14),
+                    ],
                   ),
-                  SizedBox(width: 8),
-                  SkeletonBox(width: 70, height: 22, borderRadius: 12),
-                ],
-              ),
-              SizedBox(height: 12),
-              SkeletonBox(width: double.infinity, height: 28, borderRadius: 8),
-              SizedBox(height: 10),
-              SkeletonBox(width: double.infinity, height: 12),
-              SizedBox(height: 6),
-              SkeletonBox(width: 220, height: 12),
-              SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  SkeletonBox(width: 160, height: 14),
-                  SkeletonBox(width: 90, height: 14),
-                ],
-              ),
-            ],
-          ),
+                ),
+                SizedBox(width: AppSpacing.sm),
+                SkeletonBox(
+                  width: 70,
+                  height: 22,
+                  borderRadius: AppSpacing.cardRadius,
+                ),
+              ],
+            ),
+            SizedBox(height: AppSpacing.md),
+            SkeletonBox(width: double.infinity, height: 28),
+            SizedBox(height: AppSpacing.sm),
+            SkeletonBox(width: double.infinity, height: 12),
+            SizedBox(height: 6),
+            SkeletonBox(width: 220, height: 12),
+            SizedBox(height: AppSpacing.md),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SkeletonBox(width: 160, height: 14),
+                SkeletonBox(width: 90, height: 14),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Skeleton Row matching the real Applicant Card layout (ApplicantsScreen).
+/// Skeleton Row matching the real Applicant Card layout.
 class ApplicantRowSkeleton extends StatelessWidget {
   const ApplicantRowSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return AppShimmer(
-      child: Card(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-          ),
-        ),
-        child: const Padding(
-          padding: EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  SkeletonBox(width: 44, height: 44, borderRadius: 22),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SkeletonBox(width: 130, height: 15),
-                        SizedBox(height: 6),
-                        SkeletonBox(width: 80, height: 12),
-                      ],
-                    ),
+    return const AppShimmer(
+      child: _SkeletonCard(
+        padding: EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SkeletonBox(width: 44, height: 44, borderRadius: 22),
+                SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonBox(width: 130, height: 15),
+                      SizedBox(height: 6),
+                      SkeletonBox(width: 80, height: 12),
+                    ],
                   ),
-                  SkeletonBox(width: 75, height: 22, borderRadius: 12),
-                ],
-              ),
-              SizedBox(height: 10),
-              Divider(height: 1),
-              SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  SkeletonBox(width: 100, height: 12),
-                  SkeletonBox(width: 70, height: 24, borderRadius: 8),
-                  SkeletonBox(width: 100, height: 28, borderRadius: 8),
-                ],
-              ),
-            ],
-          ),
+                ),
+                SkeletonBox(
+                  width: 75,
+                  height: 22,
+                  borderRadius: AppSpacing.cardRadius,
+                ),
+              ],
+            ),
+            SizedBox(height: AppSpacing.md),
+            Divider(height: 1),
+            SizedBox(height: AppSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                SkeletonBox(width: 100, height: 12),
+                SkeletonBox(width: 70, height: 24),
+                SkeletonBox(width: 100, height: 28),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -245,31 +257,24 @@ class DriveDetailSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return AppShimmer(
+    return const AppShimmer(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Banner Block
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
-              child: const Column(
+            _SkeletonCard(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      SkeletonBox(width: 48, height: 48, borderRadius: 12),
-                      SizedBox(width: 12),
+                      SkeletonBox(
+                        width: 48,
+                        height: 48,
+                        borderRadius: AppSpacing.cardRadius,
+                      ),
+                      SizedBox(width: AppSpacing.md),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,75 +287,75 @@ class DriveDetailSkeleton extends StatelessWidget {
                       ),
                     ],
                   ),
-                  SizedBox(height: 14),
+                  SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
-                      SkeletonBox(width: 80, height: 24, borderRadius: 12),
-                      SizedBox(width: 8),
-                      SkeletonBox(width: 100, height: 24, borderRadius: 12),
+                      SkeletonBox(
+                        width: 80,
+                        height: 24,
+                        borderRadius: AppSpacing.cardRadius,
+                      ),
+                      SizedBox(width: AppSpacing.sm),
+                      SkeletonBox(
+                        width: 100,
+                        height: 24,
+                        borderRadius: AppSpacing.cardRadius,
+                      ),
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-
-            // CTC & Details Grid
-            const Row(
+            SizedBox(height: AppSpacing.lg),
+            Row(
               children: [
-                Expanded(child: SkeletonBox(height: 70, borderRadius: 12)),
-                SizedBox(width: 12),
-                Expanded(child: SkeletonBox(height: 70, borderRadius: 12)),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Description Block
-            const SkeletonBox(width: 120, height: 16),
-            const SizedBox(height: 8),
-            const SkeletonBox(width: double.infinity, height: 12),
-            const SizedBox(height: 6),
-            const SkeletonBox(width: double.infinity, height: 12),
-            const SizedBox(height: 6),
-            const SkeletonBox(width: 240, height: 12),
-            const SizedBox(height: 20),
-
-            // Required Skills Chips Row
-            const SkeletonBox(width: 140, height: 16),
-            const SizedBox(height: 10),
-            const Row(
-              children: [
-                SkeletonBox(width: 70, height: 26, borderRadius: 14),
-                SizedBox(width: 8),
-                SkeletonBox(width: 90, height: 26, borderRadius: 14),
-                SizedBox(width: 8),
-                SkeletonBox(width: 80, height: 26, borderRadius: 14),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // Selection Process Timeline Block
-            const SkeletonBox(width: 150, height: 16),
-            const SizedBox(height: 10),
-            const SkeletonBox(width: double.infinity, height: 40, borderRadius: 10),
-            const SizedBox(height: 8),
-            const SkeletonBox(width: double.infinity, height: 40, borderRadius: 10),
-            const SizedBox(height: 20),
-
-            // PDF / Attachment Row
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
+                Expanded(
+                  child: SkeletonBox(
+                    height: 70,
+                    borderRadius: AppSpacing.cardRadius,
+                  ),
                 ),
-              ),
-              child: const Row(
+                SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: SkeletonBox(
+                    height: 70,
+                    borderRadius: AppSpacing.cardRadius,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: AppSpacing.lg),
+            SkeletonBox(width: 120, height: 16),
+            SizedBox(height: AppSpacing.sm),
+            SkeletonBox(width: double.infinity, height: 12),
+            SizedBox(height: 6),
+            SkeletonBox(width: double.infinity, height: 12),
+            SizedBox(height: 6),
+            SkeletonBox(width: 240, height: 12),
+            SizedBox(height: AppSpacing.xl),
+            SkeletonBox(width: 140, height: 16),
+            SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                SkeletonBox(width: 70, height: 26),
+                SizedBox(width: AppSpacing.sm),
+                SkeletonBox(width: 90, height: 26),
+                SizedBox(width: AppSpacing.sm),
+                SkeletonBox(width: 80, height: 26),
+              ],
+            ),
+            SizedBox(height: AppSpacing.xl),
+            SkeletonBox(width: 150, height: 16),
+            SizedBox(height: AppSpacing.sm),
+            SkeletonBox(width: double.infinity, height: 40),
+            SizedBox(height: AppSpacing.sm),
+            SkeletonBox(width: double.infinity, height: 40),
+            SizedBox(height: AppSpacing.xl),
+            _SkeletonCard(
+              child: Row(
                 children: [
-                  SkeletonBox(width: 32, height: 32, borderRadius: 8),
-                  SizedBox(width: 12),
+                  SkeletonBox(width: 32, height: 32),
+                  SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,7 +366,7 @@ class DriveDetailSkeleton extends StatelessWidget {
                       ],
                     ),
                   ),
-                  SkeletonBox(width: 60, height: 24, borderRadius: 8),
+                  SkeletonBox(width: 60, height: 24),
                 ],
               ),
             ),
@@ -372,7 +377,7 @@ class DriveDetailSkeleton extends StatelessWidget {
   }
 }
 
-/// Skeleton for Recruiter Dashboard Stats Cards
+/// Skeleton for Dashboard Stats Cards.
 class StatCardSkeleton extends StatelessWidget {
   const StatCardSkeleton({super.key});
 
@@ -381,43 +386,39 @@ class StatCardSkeleton extends StatelessWidget {
     return const AppShimmer(
       child: Row(
         children: [
-          Expanded(child: SkeletonBox(height: 85, borderRadius: 16)),
-          SizedBox(width: 10),
-          Expanded(child: SkeletonBox(height: 85, borderRadius: 16)),
-          SizedBox(width: 10),
-          Expanded(child: SkeletonBox(height: 85, borderRadius: 16)),
+          Expanded(
+            child: SkeletonBox(height: 85, borderRadius: AppSpacing.cardRadius),
+          ),
+          SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: SkeletonBox(height: 85, borderRadius: AppSpacing.cardRadius),
+          ),
+          SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: SkeletonBox(height: 85, borderRadius: AppSpacing.cardRadius),
+          ),
         ],
       ),
     );
   }
 }
 
-/// Skeleton Page layout matching ProfileApplicationsScreen (Student Profile).
+/// Skeleton Page layout matching ProfileApplicationsScreen.
 class ProfileSkeleton extends StatelessWidget {
   const ProfileSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dividerColor = Theme.of(context).colorScheme.outlineVariant;
 
     return AppShimmer(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Top Summary Header Card
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
-              child: const Column(
+            const _SkeletonCard(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SkeletonBox(width: 150, height: 18),
@@ -425,49 +426,33 @@ class ProfileSkeleton extends StatelessWidget {
                   SkeletonBox(width: 220, height: 13),
                   SizedBox(height: 6),
                   SkeletonBox(width: 180, height: 12),
-                  SizedBox(height: 12),
+                  SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
-                      SkeletonBox(width: 110, height: 24, borderRadius: 6),
-                      SizedBox(width: 8),
-                      SkeletonBox(width: 105, height: 24, borderRadius: 6),
+                      SkeletonBox(width: 110, height: 24),
+                      SizedBox(width: AppSpacing.sm),
+                      SkeletonBox(width: 105, height: 24),
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-
-            // 2. Academic & Education Profile Card
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
+            const SizedBox(height: AppSpacing.md),
+            _SkeletonCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Row(
                     children: [
                       SkeletonBox(width: 20, height: 20, borderRadius: 4),
-                      SizedBox(width: 8),
+                      SizedBox(width: AppSpacing.sm),
                       Expanded(child: SkeletonBox(width: 180, height: 16)),
                       SkeletonBox(width: 20, height: 20, borderRadius: 4),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Divider(
-                    height: 1,
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Row 1 Skeleton: CGPA & 12th/Diploma
+                  const SizedBox(height: AppSpacing.md),
+                  Divider(height: 1, color: dividerColor),
+                  const SizedBox(height: AppSpacing.md),
                   const Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -481,7 +466,7 @@ class ProfileSkeleton extends StatelessWidget {
                           ],
                         ),
                       ),
-                      SizedBox(width: 16),
+                      SizedBox(width: AppSpacing.lg),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -496,9 +481,7 @@ class ProfileSkeleton extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-
-                  // Row 2 Skeleton: 10th & Backlogs
+                  const SizedBox(height: AppSpacing.md),
                   const Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -514,7 +497,7 @@ class ProfileSkeleton extends StatelessWidget {
                           ],
                         ),
                       ),
-                      SizedBox(width: 16),
+                      SizedBox(width: AppSpacing.lg),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -529,56 +512,40 @@ class ProfileSkeleton extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Divider(
-                    height: 1,
-                    color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Skills Skeleton
+                  const SizedBox(height: AppSpacing.lg),
+                  Divider(height: 1, color: dividerColor),
+                  const SizedBox(height: AppSpacing.md),
                   const Row(
                     children: [
                       SkeletonBox(width: 20, height: 20, borderRadius: 4),
-                      SizedBox(width: 8),
+                      SizedBox(width: AppSpacing.sm),
                       SkeletonBox(width: 110, height: 16),
-                      SizedBox(width: 8),
-                      SkeletonBox(width: 65, height: 16, borderRadius: 10),
+                      SizedBox(width: AppSpacing.sm),
+                      SkeletonBox(width: 65, height: 16),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: AppSpacing.md),
                   const Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
                     children: [
-                      SkeletonBox(width: 85, height: 26, borderRadius: 8),
-                      SkeletonBox(width: 65, height: 26, borderRadius: 8),
-                      SkeletonBox(width: 75, height: 26, borderRadius: 8),
-                      SkeletonBox(width: 90, height: 26, borderRadius: 8),
-                      SkeletonBox(width: 70, height: 26, borderRadius: 8),
-                      SkeletonBox(width: 80, height: 26, borderRadius: 8),
+                      SkeletonBox(width: 85, height: 26),
+                      SkeletonBox(width: 65, height: 26),
+                      SkeletonBox(width: 75, height: 26),
+                      SkeletonBox(width: 90, height: 26),
+                      SkeletonBox(width: 70, height: 26),
+                      SkeletonBox(width: 80, height: 26),
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-
-            // 3. Document Verification Action Card Skeleton
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-                ),
-              ),
-              child: const Row(
+            const SizedBox(height: AppSpacing.md),
+            const _SkeletonCard(
+              child: Row(
                 children: [
                   SkeletonBox(width: 38, height: 38, borderRadius: 19),
-                  SizedBox(width: 12),
+                  SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,67 +573,43 @@ class DocumentVerificationSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
 
-    Widget buildSlotCardSkeleton() {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-          ),
-        ),
-        child: const Row(
-          children: [
-            SkeletonBox(width: 38, height: 38, borderRadius: 10),
-            SizedBox(width: 12),
-            Expanded(
-              child: SkeletonBox(width: 150, height: 16, borderRadius: 4),
-            ),
-            SizedBox(width: 8),
-            SkeletonBox(width: 38, height: 38, borderRadius: 10),
-          ],
-        ),
-      );
-    }
+    const slotSkeleton = _SkeletonCard(
+      child: Row(
+        children: [
+          SkeletonBox(width: 38, height: 38),
+          SizedBox(width: AppSpacing.md),
+          Expanded(child: SkeletonBox(width: 150, height: 16, borderRadius: 4)),
+          SizedBox(width: AppSpacing.sm),
+          SkeletonBox(width: 38, height: 38),
+        ],
+      ),
+    );
 
     return AppShimmer(
       child: ListView(
         physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
-          // Section Title Skeleton
           const Row(
             children: [
               SkeletonBox(width: 20, height: 20, borderRadius: 4),
-              SizedBox(width: 8),
+              SizedBox(width: AppSpacing.sm),
               SkeletonBox(width: 210, height: 16),
             ],
           ),
-          const SizedBox(height: 14),
-
-          // 4 Slot Card Skeletons
-          buildSlotCardSkeleton(),
-          const SizedBox(height: 10),
-          buildSlotCardSkeleton(),
-          const SizedBox(height: 10),
-          buildSlotCardSkeleton(),
-          const SizedBox(height: 10),
-          buildSlotCardSkeleton(),
-          const SizedBox(height: 16),
-
-          // Policy Card Skeleton
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurfaceContainerLow : AppColors.lightSurfaceContainer,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isDark ? AppColors.darkOutlineVariant : AppColors.lightOutlineVariant,
-              ),
-            ),
+          const SizedBox(height: AppSpacing.md),
+          slotSkeleton,
+          const SizedBox(height: AppSpacing.md),
+          slotSkeleton,
+          const SizedBox(height: AppSpacing.md),
+          slotSkeleton,
+          const SizedBox(height: AppSpacing.md),
+          slotSkeleton,
+          const SizedBox(height: AppSpacing.lg),
+          _SkeletonCard(
+            color: scheme.surfaceContainerLow,
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

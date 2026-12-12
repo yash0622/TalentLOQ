@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/motion/app_motion.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
 /// Processing status for individual document card scans.
 enum DocumentScanStatus {
@@ -118,7 +118,12 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.status == DocumentScanStatus.idle) {
+      return const SizedBox.shrink();
+    }
     final reduceMotion = AppMotion.reduceMotion(context);
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
 
     return Semantics(
       liveRegion: true,
@@ -146,11 +151,10 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
 
               return Container(
                 decoration: BoxDecoration(
-                  color: (widget.isDark ? AppColors.darkSurface : Colors.white)
-                      .withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(14),
+                  color: theme.colorScheme.surface.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.lightPrimary.withValues(
+                    color: primary.withValues(
                       alpha: reduceMotion ? 0.35 : 0.25 + 0.35 * pulseValue,
                     ),
                     width: 1.5,
@@ -167,11 +171,11 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: [
-                              AppColors.lightPrimary.withValues(
+                              primary.withValues(
                                 alpha: 0.03 + 0.05 * pulseValue,
                               ),
-                              AppColors.primaryLightBg.withValues(
-                                alpha: 0.05 + 0.06 * pulseValue,
+                              theme.colorScheme.primaryContainer.withValues(
+                                alpha: 0.08 + 0.06 * pulseValue,
                               ),
                             ],
                           ),
@@ -193,11 +197,11 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                AppColors.lightPrimary.withValues(alpha: 0.0),
-                                AppColors.lightPrimary.withValues(alpha: 0.12),
-                                AppColors.lightPrimary.withValues(alpha: 0.28),
-                                AppColors.lightPrimary.withValues(alpha: 0.12),
-                                AppColors.lightPrimary.withValues(alpha: 0.0),
+                                primary.withValues(alpha: 0.0),
+                                primary.withValues(alpha: 0.12),
+                                primary.withValues(alpha: 0.28),
+                                primary.withValues(alpha: 0.12),
+                                primary.withValues(alpha: 0.0),
                               ],
                               stops: const [0.0, 0.3, 0.5, 0.7, 1.0],
                             ),
@@ -212,10 +216,10 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                         height: 2.2,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: AppColors.lightPrimary,
+                            color: primary,
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.lightPrimary.withValues(alpha: 0.75),
+                                color: primary.withValues(alpha: 0.55),
                                 blurRadius: 8,
                                 spreadRadius: 1,
                               ),
@@ -232,30 +236,21 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                           decoration: BoxDecoration(
-                            color: widget.isDark
-                                ? const Color(0xFF1E2235)
-                                : Colors.white,
+                            color: theme.colorScheme.surface,
                             borderRadius: BorderRadius.circular(20),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: widget.isDark ? 0.35 : 0.08),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
                             border: Border.all(
-                              color: AppColors.lightPrimary.withValues(alpha: 0.4),
+                              color: primary.withValues(alpha: 0.4),
                             ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const SizedBox(
+                              SizedBox(
                                 width: 14,
                                 height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: AppColors.lightPrimary,
+                                  color: primary,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -265,10 +260,9 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                                   child: Text(
                                     reduceMotion ? 'Scanning…' : widget.stageText,
                                     key: ValueKey<String>(widget.stageText),
-                                    style: TextStyle(
-                                      fontSize: 12,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      color: theme.colorScheme.onSurface,
                                       fontWeight: FontWeight.w600,
-                                      color: widget.isDark ? Colors.white : AppColors.lightTextPrimary,
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -292,13 +286,14 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
   }
 
   Widget _buildSuccessOverlay() {
+    final semantics = AppSemanticColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
-        color: (widget.isDark ? const Color(0xFF102619) : const Color(0xFFF0FDF4))
-            .withValues(alpha: 0.92),
+        color: semantics.successBg.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: AppColors.success.withValues(alpha: 0.6),
+          color: semantics.success.withValues(alpha: 0.6),
           width: 1.5,
         ),
       ),
@@ -308,29 +303,29 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
-              color: widget.isDark ? const Color(0xFF143322) : Colors.white,
+              color: scheme.surface,
               borderRadius: BorderRadius.circular(20),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.success.withValues(alpha: 0.25),
+                  color: semantics.success.withValues(alpha: 0.25),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
                 ),
               ],
-              border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
+              border: Border.all(color: semantics.success.withValues(alpha: 0.4)),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.check_circle_rounded, color: AppColors.success, size: 16),
-                SizedBox(width: 6),
+                Icon(Icons.check_circle_rounded, color: semantics.success, size: 16),
+                const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     'Verified successfully!',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.success,
+                      color: semantics.success,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -345,13 +340,14 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
   }
 
   Widget _buildErrorOverlay() {
+    final semantics = AppSemanticColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
-        color: (widget.isDark ? const Color(0xFF291515) : const Color(0xFFFEF2F2))
-            .withValues(alpha: 0.95),
+        color: semantics.errorBg.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: AppColors.error.withValues(alpha: 0.5),
+          color: semantics.error.withValues(alpha: 0.5),
           width: 1.5,
         ),
       ),
@@ -364,15 +360,15 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 16),
+                  Icon(Icons.error_outline_rounded, color: semantics.error, size: 16),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
                       widget.errorMessage ?? 'Verification failed',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.error,
+                        color: semantics.error,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -385,10 +381,10 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                       label: 'Dismiss error',
                       child: AppScaleOnTap(
                         onTap: widget.onDismiss,
-                        child: const SizedBox(
+                        child: SizedBox(
                           width: 44,
                           height: 44,
-                          child: Icon(Icons.close_rounded, size: 16, color: AppColors.error),
+                          child: Icon(Icons.close_rounded, size: 16, color: semantics.error),
                         ),
                       ),
                     ),
@@ -404,20 +400,20 @@ class _DocumentCardScanOverlayState extends State<DocumentCardScanOverlay>
                     constraints: const BoxConstraints(minHeight: 44),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: AppColors.error,
+                      color: scheme.error,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.refresh_rounded, size: 14, color: Colors.white),
-                        SizedBox(width: 5),
+                        Icon(Icons.refresh_rounded, size: 14, color: scheme.onError),
+                        const SizedBox(width: 5),
                         Text(
                           'Retry Scan',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: scheme.onError,
                           ),
                         ),
                       ],

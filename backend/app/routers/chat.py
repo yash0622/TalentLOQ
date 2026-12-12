@@ -1,4 +1,3 @@
-import asyncio
 import time
 import uuid
 import re
@@ -6,7 +5,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Optional, Dict, Tuple, TypedDict
-from fastapi import APIRouter, Depends, Query, status, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -111,16 +110,18 @@ async def list_user_conversations(
     async for doc in cursor:
         conv_id = doc["_id"]
         is_recruiter_bot = str(conv_id).endswith("_recruiter_ai_bot") or conv_id == "recruiter_ai_bot"
-        is_bot_thread = is_recruiter_bot or str(conv_id).endswith("_ai_bot") or conv_id == "ai_bot"
-        
+        is_student_bot_thread = (not is_recruiter_bot) and (
+            str(conv_id).endswith("_ai_bot")
+            or conv_id == "ai_bot"
+            or "conv_" in str(conv_id) and "_ai_bot" in str(conv_id)
+        )
+        if is_student_bot_thread:
+            continue
+
         if is_recruiter_bot:
             other_user_id = "recruiter_ai_bot"
-            display_name = "Talent Scout"
+            display_name = "TalentLOQ Assistant"
             conv_id_clean = "recruiter_ai_bot"
-        elif is_bot_thread:
-            other_user_id = "ai_bot"
-            display_name = "Placement Assistant"
-            conv_id_clean = "ai_bot"
         else:
             other_user_id = doc["recipient_id"] if doc["sender_id"] == user_id else doc["sender_id"]
             display_name = (doc["recipient_name"] if doc["sender_id"] == user_id else doc["sender_name"]) or "Chat"
@@ -178,44 +179,18 @@ async def list_user_conversations(
 
     return {"count": len(conversations), "conversations": conversations}
 
-@router.get("/ai-agent/criteria")
-async def get_agent_criteria(
-    user_payload: dict = Depends(get_current_user),
-):
-    """
-    Get active parsed AI placement agent criteria for the authenticated student.
-    """
-    user_id = user_payload.get("sub", "")
-    student = await students_collection.find_one({
-        "$or": [{"user_id": user_id}, {"student_id": user_id}]
-    })
-    prefs = (student.get("career_preferences") if student else {}) or {}
-    raw_auto = prefs.get("auto_apply_enabled")
-    if raw_auto is None:
-        raw_auto = prefs.get("autonomous_apply_enabled", False)
-    auto_enabled = bool(raw_auto)
-    last_inst = prefs.get("raw_instruction") or prefs.get("last_instruction") or ""
-
-    return {
-        "target_roles": prefs.get("target_roles", []),
-        "preferred_domains": prefs.get("preferred_domains", []),
-        "min_ctc_lpa": prefs.get("min_ctc_lpa"),
-        "max_ctc_lpa": prefs.get("max_ctc_lpa"),
-        "autonomous_apply_enabled": auto_enabled,
-        "last_instruction": last_inst,
-        "updated_at": prefs.get("updated_at", ""),
-    }
-
 @router.get("/ai/sessions")
 async def get_ai_chat_sessions(
     user_payload: dict = Depends(get_current_user),
 ):
     """
-    Get previous AI chat sessions for the authenticated user.
+    Get previous Recruiter AI chat sessions for the authenticated recruiter.
     """
     user_id = user_payload.get("sub", "")
     role = user_payload.get("role", "student")
-    bot_type = "recruiter_ai_bot" if role == "recruiter" else "ai_bot"
+    if role != "recruiter":
+        return {"sessions": []}
+    bot_type = "recruiter_ai_bot"
     prefix = f"conv_{user_id}_{bot_type}"
 
     query = {
@@ -268,6 +243,58 @@ async def get_ai_chat_sessions(
     sessions.sort(key=lambda s: s["time"], reverse=True)
     return {"sessions": sessions}
 
+
+@router.get("/ai/suggestions")
+async def get_ai_chat_suggestions(
+    user_payload: dict = Depends(get_current_user),
+):
+    """Return up to 3 database-grounded example prompts for the recruiter assistant."""
+    role = user_payload.get("role", "student")
+    if role != "recruiter":
+        return {"suggestions": []}
+
+    names = []
+    skills = []
+    max_cgpa = None
+    try:
+        docs = await students_collection.find(
+            {},
+            {"full_name": 1, "name": 1, "skills": 1, "coding_languages": 1, "cgpa": 1, "CGPA": 1},
+        ).limit(10).to_list(length=10)
+        for doc in docs:
+            n = str(doc.get("full_name") or doc.get("name") or "").strip()
+            if n and n not in names:
+                names.append(n)
+            for s in (doc.get("skills") or []) + (doc.get("coding_languages") or []):
+                st = str(s).strip()
+                if st and st not in skills:
+                    skills.append(st)
+            raw_cgpa = doc.get("cgpa") if doc.get("cgpa") is not None else doc.get("CGPA")
+            if raw_cgpa is not None:
+                try:
+                    val = float(raw_cgpa)
+                    if max_cgpa is None or val > max_cgpa:
+                        max_cgpa = val
+                except (ValueError, TypeError):
+                    pass
+    except Exception as e:
+        logger.debug(f"Could not build dynamic AI suggestions: {e}")
+
+    suggestions = []
+    if len(names) >= 2:
+        suggestions.append(f"Compare {names[0]} and {names[1]}")
+    elif len(names) == 1:
+        suggestions.append(f"Who is {names[0]}?")
+    if skills:
+        suggestions.append(f"Find candidates with {skills[0]}")
+    if max_cgpa is not None:
+        thresh = max(5.0, round(max_cgpa - 0.5, 1))
+        suggestions.append(f"Candidates with CGPA >= {thresh:.1f}")
+    if len(suggestions) < 3:
+        suggestions.append("What can you do?")
+
+    return {"suggestions": suggestions[:3]}
+
 @router.get("/conversations/{conversation_id}/messages")
 async def get_conversation_messages(
     conversation_id: str,
@@ -286,11 +313,16 @@ async def get_conversation_messages(
         or conversation_id.endswith("_recruiter_ai_bot")
         or (role == "recruiter" and (conversation_id in ["ai_bot", "ai-bot"] or conversation_id.startswith("ai_bot_")))
     )
-    is_ai_bot = is_recruiter_bot or (
+    is_student_bot = (not is_recruiter_bot) and (
         conversation_id in ["ai_bot", "ai-bot"]
         or conversation_id.startswith("ai_bot_")
         or conversation_id.endswith("_ai_bot")
     )
+    if is_student_bot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Placement assistant is not available.",
+        )
 
     if is_recruiter_bot:
         if conversation_id.startswith("conv_") and not conversation_id.startswith(f"conv_{user_id}_") and role != "admin":
@@ -310,20 +342,6 @@ async def get_conversation_messages(
                     {"conversation_id": "recruiter_ai_bot", "sender_id": user_id},
                     {"conversation_id": "recruiter_ai_bot", "recipient_id": user_id},
                     {"conversation_id": "ai_bot", "sender_id": user_id, "recipient_id": "recruiter_ai_bot"},
-                ]
-            }
-    elif is_ai_bot:
-        if conversation_id.startswith("ai_bot_"):
-            sess = conversation_id[len("ai_bot_"):]
-            target_conv_id = f"conv_{user_id}_ai_bot_{sess}"
-            query = {"conversation_id": target_conv_id}
-        else:
-            target_conv_id = f"conv_{user_id}_ai_bot"
-            query = {
-                "$or": [
-                    {"conversation_id": target_conv_id},
-                    {"conversation_id": "ai_bot", "sender_id": user_id},
-                    {"conversation_id": "ai_bot", "recipient_id": user_id},
                 ]
             }
     else:
@@ -394,7 +412,7 @@ async def delete_conversation_messages(
         or conversation_id.endswith("_recruiter_ai_bot")
         or (role == "recruiter" and (conversation_id in ["ai_bot", "ai-bot"] or conversation_id.startswith("ai_bot_")))
     )
-    is_ai_bot = is_recruiter_bot or (
+    is_student_bot = (not is_recruiter_bot) and (
         conversation_id in ["ai_bot", "ai-bot"]
         or conversation_id.startswith("ai_bot_")
         or conversation_id.endswith("_ai_bot")
@@ -423,7 +441,7 @@ async def delete_conversation_messages(
                     {"conversation_id": {"$regex": r"^recruiter_ai_bot_"}},
                 ]
             }
-    elif is_ai_bot:
+    elif is_student_bot:
         if conversation_id.startswith("ai_bot_"):
             sess = conversation_id[len("ai_bot_"):]
             target_conv_id = f"conv_{user_id}_ai_bot_{sess}"
@@ -459,7 +477,6 @@ class _PreparedChatContext(TypedDict):
     user_id: str
     conv_id: str
     is_recruiter_bot: bool
-    is_student_bot: bool
     is_bot: bool
     sender_name: str
     clean_text: str
@@ -484,12 +501,18 @@ async def _prepare_chat_message(
     )
     is_student_bot = bool(
         not is_recruiter_bot and (
-            data.recipient_id == "ai_bot"
-            or data.conversation_id == "ai_bot"
-            or (data.conversation_id and data.conversation_id.endswith("_ai_bot"))
+            data.recipient_id in ["ai_bot", "ai-bot"]
+            or data.conversation_id in ["ai_bot", "ai-bot"]
+            or (data.conversation_id and (data.conversation_id.startswith("ai_bot_") or data.conversation_id.endswith("_ai_bot")))
         )
     )
-    is_bot = is_recruiter_bot or is_student_bot
+    if is_student_bot:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Placement assistant is not available.",
+        )
+
+    is_bot = is_recruiter_bot
 
     if is_recruiter_bot:
         if data.conversation_id and data.conversation_id.startswith("conv_") and not data.conversation_id.startswith(f"conv_{user_id}_") and role != "admin":
@@ -504,12 +527,6 @@ async def _prepare_chat_message(
             conv_id = data.conversation_id
         else:
             conv_id = f"conv_{user_id}_recruiter_ai_bot"
-    elif is_student_bot:
-        if data.conversation_id and data.conversation_id.startswith("ai_bot_"):
-            sess = data.conversation_id[len("ai_bot_"):]
-            conv_id = f"conv_{user_id}_ai_bot_{sess}"
-        else:
-            conv_id = f"conv_{user_id}_ai_bot"
     elif data.conversation_id:
         conv_id = data.conversation_id
     else:
@@ -564,7 +581,6 @@ async def _prepare_chat_message(
         "user_id": user_id,
         "conv_id": conv_id,
         "is_recruiter_bot": is_recruiter_bot,
-        "is_student_bot": is_student_bot,
         "is_bot": is_bot,
         "sender_name": sender_name,
         "clean_text": clean_text,
@@ -576,6 +592,7 @@ async def _prepare_chat_message(
 @router.post("/messages", status_code=status.HTTP_201_CREATED)
 async def send_chat_message(
     data: SendMessageRequest,
+    background_tasks: BackgroundTasks,
     user_payload: dict = Depends(get_current_user),
 ):
     """
@@ -585,7 +602,6 @@ async def send_chat_message(
     user_id = ctx["user_id"]
     conv_id = ctx["conv_id"]
     is_recruiter_bot = ctx["is_recruiter_bot"]
-    is_student_bot = ctx["is_student_bot"]
     is_bot = ctx["is_bot"]
     sender_name = ctx["sender_name"]
     clean_text = ctx["clean_text"]
@@ -595,19 +611,18 @@ async def send_chat_message(
     if not is_bot:
         recipient_target = data.recipient_id
         if not is_active_in_conversation(recipient_target, conv_id):
-            asyncio.create_task(
-                notify(
-                    user_ids=[recipient_target],
-                    type="chat_message",
-                    title=f"New message from {sender_name}",
-                    body=clean_text[:120],
-                    data={
-                        "conversation_id": conv_id,
-                        "type": "chat_message",
-                        "entity_id": conv_id,
-                        "message_id": msg_id,
-                    },
-                )
+            await notify(
+                user_ids=[recipient_target],
+                type="chat_message",
+                title=f"New message from {sender_name}",
+                body=clean_text[:120],
+                data={
+                    "conversation_id": conv_id,
+                    "type": "chat_message",
+                    "entity_id": conv_id,
+                    "message_id": msg_id,
+                },
+                background_tasks=background_tasks,
             )
 
     bot_msg_data = None
@@ -626,20 +641,6 @@ async def send_chat_message(
                 "time": bot_res.get("time", datetime.now(timezone.utc).isoformat()),
                 "is_me": False,
             }
-    elif is_student_bot:
-        from app.services.llm_logger import reset_llm_counter
-        reset_llm_counter()
-        from app.services.ai_bot_assistant import ai_bot_assistant
-        reply_text = await ai_bot_assistant.process_student_message(user_id, clean_text, conv_id)
-        bot_msg_data = {
-            "id": f"msg_{uuid.uuid4().hex[:12]}",
-            "conversation_id": conv_id,
-            "sender_id": "ai_bot",
-            "sender_name": "AI Bot",
-            "text": reply_text or "",
-            "time": datetime.now(timezone.utc).isoformat(),
-            "is_me": False,
-        }
 
     return {
         "id": msg_id,
@@ -666,7 +667,6 @@ async def send_chat_message_stream(
     user_id = ctx["user_id"]
     conv_id = ctx["conv_id"]
     is_recruiter_bot = ctx["is_recruiter_bot"]
-    is_student_bot = ctx["is_student_bot"]
     clean_text = ctx["clean_text"]
     msg_id = ctx["msg_id"]
 
@@ -677,14 +677,6 @@ async def send_chat_message_stream(
             from app.services.recruiter_ai_agent import recruiter_hybrid_agent
             async for event in recruiter_hybrid_agent.stream_recruiter_message(user_id, clean_text, conv_id):
                 yield f"data: {json.dumps(event)}\n\n"
-        elif is_student_bot:
-            from app.services.llm_logger import reset_llm_counter
-            reset_llm_counter()
-            from app.services.ai_bot_assistant import ai_bot_assistant
-            reply_text = await ai_bot_assistant.process_student_message(user_id, clean_text, conv_id)
-            bot_id = f"msg_{uuid.uuid4().hex[:12]}"
-            yield f"data: {json.dumps({'chunk': reply_text})}\n\n"
-            yield f"data: {json.dumps({'done': True, 'id': bot_id, 'text': reply_text})}\n\n"
         else:
             yield f"data: {json.dumps({'done': True, 'id': msg_id, 'text': clean_text})}\n\n"
 

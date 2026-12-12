@@ -137,6 +137,7 @@ def send_multicast_fcm(
                 priority="high",
                 notification=messaging.AndroidNotification(
                     channel_id="high_importance_channel",
+                    icon="ic_stat_notification",
                     sound="default",
                     default_sound=True,
                     default_vibrate_timings=True,

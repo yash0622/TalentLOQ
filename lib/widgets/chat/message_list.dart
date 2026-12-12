@@ -27,7 +27,7 @@ class MessageList<T> extends StatefulWidget {
       ChatTheme.phoneHorizontalPadding,
       16,
       ChatTheme.phoneHorizontalPadding,
-      24,
+      80,
     ),
   });
 

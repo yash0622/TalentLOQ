@@ -1,19 +1,15 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/motion/app_motion.dart';
-import '../../core/navigation/app_route.dart';
-import '../../core/theme/chat_theme.dart';
 import '../../mock_data/mock_data.dart';
 import '../../models/models.dart';
-import '../../theme/app_colors.dart';
-import '../../widgets/app_avatar.dart';
-import '../../widgets/skeleton_widgets.dart';
 import '../../services/chat_service.dart';
 import '../../services/token_storage_service.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/app_theme.dart';
 import '../../utils/chat_date_util.dart';
-import '../../widgets/chat/assistant_message.dart';
-import 'chat_screen.dart';
+import '../../widgets/app_avatar.dart';
+import '../../widgets/app_ui.dart';
 
 class ChatInterfaceScreen extends StatefulWidget {
   final Conversation conversation;
@@ -38,19 +34,7 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
 
   String _myName = 'Me';
   bool _isSending = false;
-  bool _isLoadingHistory = false;
-  Map<String, dynamic>? _agentCriteria;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  String? _activeSessionId;
-  List<Map<String, dynamic>>? _aiSessions;
-  bool? _isLoadingSessions;
-
-  bool get _isAiBot =>
-      widget.conversation.id == 'ai_bot' ||
-      widget.conversation.id == 'recruiter_ai_bot' ||
-      widget.conversation.partnerName.toLowerCase().contains('ai bot') ||
-      widget.conversation.partnerName.toLowerCase().contains('talentloq assistant') ||
-      widget.conversation.partnerName.toLowerCase().contains('placement assistant');
 
   bool get _isOfferConversation {
     final title = widget.conversation.partnerName.toLowerCase();
@@ -66,7 +50,9 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
   bool _isOfferMessage(String text) {
     final lower = text.toLowerCase();
     return (lower.contains('congratulations') || lower.contains('selected')) &&
-        (lower.contains('round') || lower.contains('offer') || lower.contains('passed'));
+        (lower.contains('round') ||
+            lower.contains('offer') ||
+            lower.contains('passed'));
   }
 
   @override
@@ -78,119 +64,41 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
     _loadData();
   }
 
-  Future<void> _loadData([String? sessionId]) async {
+  @override
+  void dispose() {
+    _inputController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData() async {
     final profile = await _tokenStorage.getStudentProfile();
     final name = profile['full_name'] as String? ?? '';
     if (mounted && name.isNotEmpty) {
-      setState(() {
-        _myName = name;
-      });
+      setState(() => _myName = name);
     }
 
-    if (_isAiBot) {
-      final criteria = await _chatService.getAiBotCriteria();
-      if (mounted && criteria != null) {
-        setState(() {
-          _agentCriteria = criteria;
-        });
-      }
-    }
-
-    final currentActive = _activeSessionId ?? '';
-    final targetId = sessionId ?? (currentActive.isNotEmpty ? currentActive : widget.conversation.id);
-    _activeSessionId = targetId;
-
-    // Fetch backend messages
+    final targetId = widget.conversation.id;
     if (targetId.isNotEmpty) {
-      if (_isAiBot && _messages.isEmpty && mounted) {
-        setState(() => _isLoadingHistory = true);
-      }
       final backendMsgs = await _chatService.getMessages(targetId);
-      if (mounted) {
+      if (mounted && backendMsgs.isNotEmpty) {
         setState(() {
-          _isLoadingHistory = false;
-          if (backendMsgs.isNotEmpty) {
-            _messages = List<ChatMessage>.from(backendMsgs);
-            MockData.conversationMessages[targetId] = backendMsgs;
-            final rawLast = backendMsgs.last.text;
-            final cleanLast = rawLast
-                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
-                .replaceAll('**', '')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-            widget.conversation.lastMessage = cleanLast.isNotEmpty ? cleanLast : rawLast;
-            widget.conversation.time = backendMsgs.last.time;
-          }
+          _messages = List<ChatMessage>.from(backendMsgs);
+          MockData.conversationMessages[targetId] = backendMsgs;
+          final rawLast = backendMsgs.last.text;
+          final cleanLast = rawLast
+              .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
+              .replaceAll('**', '')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+          widget.conversation.lastMessage = cleanLast.isNotEmpty
+              ? cleanLast
+              : rawLast;
+          widget.conversation.time = backendMsgs.last.time;
         });
       }
     }
     _scrollToBottom(animated: false);
-    if (_isAiBot) {
-      _loadAiSessions();
-    }
-  }
-
-  Future<void> _loadAiSessions() async {
-    setState(() => _isLoadingSessions = true);
-    try {
-      final sessions = await _chatService.getAiSessions();
-      if (mounted) {
-        setState(() {
-          _aiSessions = sessions;
-          _isLoadingSessions = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _isLoadingSessions = false);
-      }
-    }
-  }
-
-  void _startNewChat() {
-    Navigator.of(context).pop();
-    final newId = 'ai_bot_${DateTime.now().millisecondsSinceEpoch}';
-    setState(() {
-      _activeSessionId = newId;
-      _messages.clear();
-      widget.conversation.lastMessage = '';
-    });
-  }
-
-  void _selectSession(String sessionId) {
-    Navigator.of(context).pop();
-    if (_activeSessionId != sessionId) {
-      _loadData(sessionId);
-    }
-  }
-
-  Future<void> _deleteSession(String sessionId) async {
-    final confirmed = await AppRoute.showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        content: const Text('Are you sure you want to delete this chat session?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      await _chatService.clearConversation(sessionId);
-      if (mounted) {
-        if (_activeSessionId == sessionId) {
-          _startNewChat();
-        }
-        await _loadAiSessions();
-      }
-    }
   }
 
   void _scrollToBottom({bool animated = true}) {
@@ -203,38 +111,12 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
             curve: AppMotion.enter,
           );
         } else {
-          _scrollController.jumpTo(_scrollController.position.maxScrollExtent + 80);
+          _scrollController.jumpTo(
+            _scrollController.position.maxScrollExtent + 80,
+          );
         }
       }
     });
-  }
-
-  Future<ChatMessage?> _sendAiBotMessage(String prompt) async {
-    final currentActive = _activeSessionId ?? '';
-    final targetId =
-        currentActive.isNotEmpty ? currentActive : widget.conversation.id;
-    final result = await _chatService.sendMessage(
-      recipientId: widget.conversation.id,
-      text: prompt,
-      conversationId: targetId,
-      recipientName: widget.conversation.partnerName,
-    );
-
-    if (mounted && result != null) {
-      final idx = _messages.lastIndexWhere((m) => m.isMe && m.text == prompt);
-      if (idx != -1) {
-        setState(() => _messages[idx] = result.userMessage);
-      }
-      _loadAiSessions();
-      unawaited(
-        _chatService.getAiBotCriteria().then((crit) {
-          if (mounted && crit != null) {
-            setState(() => _agentCriteria = crit);
-          }
-        }),
-      );
-    }
-    return result?.botResponse;
   }
 
   Future<void> _sendMessage([String? customText]) async {
@@ -261,12 +143,10 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
     _scrollToBottom();
 
     try {
-      final currentActive = _activeSessionId ?? '';
-      final targetId = currentActive.isNotEmpty ? currentActive : widget.conversation.id;
       final result = await _chatService.sendMessage(
         recipientId: widget.conversation.id,
         text: text,
-        conversationId: targetId,
+        conversationId: widget.conversation.id,
         recipientName: widget.conversation.partnerName,
       );
 
@@ -277,313 +157,16 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
           if (tempIdx != -1 && result != null) {
             _messages[tempIdx] = result.userMessage;
           }
-          final bot = result?.botResponse;
-          if (bot != null) {
-            _messages.add(bot);
-            final cleanLast = bot.text
-                .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
-                .replaceAll('**', '')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-            widget.conversation.lastMessage = cleanLast.isNotEmpty ? cleanLast : bot.text;
-            widget.conversation.time = bot.time;
-          }
         });
         _scrollToBottom();
       }
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _isSending = false;
-        });
-      }
-    } finally {
-      if (mounted && _isSending) {
-        setState(() {
-          _isSending = false;
-        });
-        _scrollToBottom();
-      }
-    }
-  }
-
-  void _showCriteriaSheet() {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final roles = (_agentCriteria?['target_roles'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    final domains = (_agentCriteria?['preferred_domains'] as List?)?.map((e) => e.toString()).toList() ?? [];
-    final minLpa = _agentCriteria?['min_ctc_lpa'];
-    final maxLpa = _agentCriteria?['max_ctc_lpa'];
-    final autoApply = _agentCriteria?['autonomous_apply_enabled'] ?? true;
-    final lastInstruction = _agentCriteria?['last_instruction'] as String? ?? '';
-
-    String salaryText = 'Any package (no minimum)';
-    if (minLpa != null && maxLpa != null) {
-      salaryText = '$minLpa – $maxLpa LPA';
-    } else if (minLpa != null) {
-      salaryText = '$minLpa+ LPA';
-    }
-
-    AppRoute.showBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E1F2B) : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
-              blurRadius: 20,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white24 : Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Active Placement Criteria',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'Interpreted autonomously from instructions',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: autoApply ? const Color(0x1F22C55E) : const Color(0x1FEF4444),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: autoApply ? const Color(0xFF22C55E) : const Color(0xFFEF4444),
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          autoApply ? Icons.check_circle_rounded : Icons.pause_circle_rounded,
-                          size: 13,
-                          color: autoApply ? const Color(0xFF22C55E) : const Color(0xFFEF4444),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          autoApply ? 'AUTONOMOUS' : 'PAUSED',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: autoApply ? const Color(0xFF22C55E) : const Color(0xFFEF4444),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              // Target Roles & Domains
-              const Text(
-                'TARGET ROLES & DOMAINS',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Color(0xFF6366F1)),
-              ),
-              const SizedBox(height: 8),
-              if (roles.isEmpty && domains.isEmpty)
-                Text(
-                  'No specific domain restrictions (all eligible campus drives considered).',
-                  style: TextStyle(fontSize: 13, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ...roles.map((r) => _buildCriteriaChip(r, const Color(0xFF6366F1), isDark)),
-                    ...domains.map((d) => _buildCriteriaChip(d, const Color(0xFF0EA5E9), isDark)),
-                  ],
-                ),
-              const SizedBox(height: 16),
-              // Package
-              const Text(
-                'MINIMUM PACKAGE EXPECTATION',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Color(0xFF6366F1)),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF26283B) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.currency_rupee_rounded, size: 16, color: Color(0xFF10B981)),
-                    const SizedBox(width: 6),
-                    Text(
-                      salaryText,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              if (lastInstruction.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'LAST RECORDED INSTRUCTION',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5, color: Color(0xFF6366F1)),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF26283B) : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: isDark ? Colors.white12 : Colors.grey[300]!),
-                  ),
-                  child: Text(
-                    '"$lastInstruction"',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontStyle: FontStyle.italic,
-                      color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.edit_note_rounded, size: 18),
-                  label: const Text('Update by messaging Assistant'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCriteriaChip(String label, Color color, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.18 : 0.10),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
-      ),
-      child: Text(
-        label.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: color,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showClearAiChatDialog() async {
-    final confirmed = await AppRoute.showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.delete_sweep_rounded, color: Colors.redAccent, size: 24),
-            SizedBox(width: 8),
-            Text('Clear Chat', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-          ],
-        ),
-        content: const Text(
-          'Are you sure you want to delete all messages? This cannot be undone.',
-          style: TextStyle(fontSize: 14),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => Navigator.pop(dialogCtx, true),
-            child: const Text('Delete All'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      final messenger = ScaffoldMessenger.of(context);
-      final currentActive = _activeSessionId ?? '';
-      final target = currentActive.isNotEmpty ? currentActive : widget.conversation.id;
-      final ok = await _chatService.clearConversation(target);
-      if (mounted) {
-        setState(() {
-          _messages.clear();
-          widget.conversation.lastMessage = '';
-          MockData.conversationMessages.remove(widget.conversation.id);
-          MockData.conversationMessages.remove('ai_bot');
-          MockData.conversationMessages.remove(target);
-        });
-        if (_isAiBot) {
-          await _loadAiSessions();
-        }
-        messenger.showSnackBar(
+        setState(() => _isSending = false);
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(ok ? 'Chat cleared successfully' : 'Chat cleared locally'),
-            behavior: SnackBarBehavior.floating,
+            content: const Text('Could not send message. Check your connection.'),
+            backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
       }
@@ -591,227 +174,80 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
   }
 
   @override
-  void dispose() {
-    _inputController.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    _aiSessions ??= [];
-    _activeSessionId ??= widget.conversation.id;
-    _isLoadingSessions ??= false;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final chatTheme = ChatTheme.of(context);
-
-    if (_isAiBot) {
-      return Scaffold(
-        key: _scaffoldKey,
-        resizeToAvoidBottomInset: false,
-        endDrawer: _buildChatHistorySidebar(theme, isDark),
-        backgroundColor: chatTheme.background,
-        appBar: _buildAppBar(theme, isDark),
-        body: ChatScreen(
-          messages: _messages,
-          isLoadingHistory: _isLoadingHistory,
-          emptyTitle: 'Autonomous Placement Assistant',
-          emptySubtitle:
-              'Instruct me in plain English! I monitor recruiter drives, verify university criteria, and apply on your behalf.',
-          suggestions: const [
-            'Apply for upcoming companies that require AI/ML skills with a salary of 3–4 LPA.',
-            'Target Full Stack Developer or Python roles with 5+ LPA.',
-            'Show my active placement criteria.',
-            'Check matching campus drives',
-          ],
-          hintText: 'Message Placement Assistant...',
-          onTools: _showCriteriaSheet,
-          onAttach: () => _scaffoldKey.currentState?.openEndDrawer(),
-          onUserMessageAdded: (msg) {
-            setState(() {
-              _messages.add(msg);
-              MockData.conversationMessages[widget.conversation.id] = _messages;
-              widget.conversation.lastMessage = msg.text;
-              widget.conversation.time = msg.time;
-            });
-          },
-          onAssistantMessageCommitted: (msg) {
-            setState(() {
-              _messages.add(msg);
-              final cleanLast = msg.text
-                  .replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '')
-                  .replaceAll('**', '')
-                  .replaceAll(RegExp(r'\s+'), ' ')
-                  .trim();
-              widget.conversation.lastMessage =
-                  cleanLast.isNotEmpty ? cleanLast : msg.text;
-              widget.conversation.time = msg.time;
-            });
-          },
-          onMessageFeedback: (msg, fb) {
-            final rating = fb == MessageFeedback.thumbsUp
-                ? 'up'
-                : (fb == MessageFeedback.thumbsDown ? 'down' : 'none');
-            _chatService.submitFeedback(
-              messageId: msg.id,
-              conversationId: widget.conversation.id,
-              rating: rating,
-            );
-          },
-          onSendMessage: _sendAiBotMessage,
-        ),
-      );
-    }
+    final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: isDark ? const Color(0xFF0F1017) : const Color(0xFFF8FAFC),
-      appBar: _buildAppBar(theme, isDark),
+      backgroundColor: scheme.surfaceContainerLowest,
+      appBar: _buildAppBar(context),
       body: Column(
         children: [
           Expanded(
             child: _messages.isEmpty
-                ? Center(
-                    child: Text(
-                      'No messages yet. Say hello!',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.hintColor,
-                      ),
-                    ),
+                ? const EmptyState(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    message: 'No messages yet',
+                    subtitle: 'Send a message to start the conversation.',
                   )
                 : ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    padding: AppSpacing.screen(context),
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return Column(
                           children: [
-                            _buildDateBadge(isDark),
-                            const SizedBox(height: 12),
-                            _buildMessageBubble(_messages[0], isDark),
+                            _buildDateBadge(context),
+                            const SizedBox(height: AppSpacing.md),
+                            _buildMessageBubble(context, _messages[0]),
                           ],
                         );
                       }
-                      return _buildMessageBubble(_messages[index], isDark);
+                      return _buildMessageBubble(context, _messages[index]);
                     },
                   ),
           ),
-          if (_hasOfferMessage) _buildOfferQuickReplies(isDark),
-          _buildInputBar(theme, isDark),
+          if (_hasOfferMessage) _buildOfferQuickReplies(context),
+          _buildInputBar(context),
         ],
       ),
     );
   }
 
-  PreferredSizeWidget _buildAppBar(ThemeData theme, bool isDark) {
+  PreferredSizeWidget _buildAppBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
+
     return AppBar(
-      elevation: 0.5,
-      backgroundColor: isDark ? const Color(0xFF161722) : Colors.white,
       leading: IconButton(
-        icon: Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.04),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.arrow_back_rounded, size: 20),
-        ),
+        tooltip: 'Back',
+        icon: const Icon(Icons.arrow_back_rounded),
         onPressed: widget.onBack,
       ),
       titleSpacing: 0,
       title: Row(
         children: [
-          _isAiBot
-              ? Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E2235) : const Color(0xFFEEF2F6),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isDark ? const Color(0xFF2E344E) : const Color(0xFFCBD5E1),
-                          width: 1,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.auto_awesome,
-                        color: isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
-                        size: 18,
-                      ),
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        width: 9,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF10B981),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: isDark ? const Color(0xFF161722) : Colors.white,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+          _isOfferConversation
+              ? Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: semantics.successBg,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.workspace_premium_rounded,
+                    color: semantics.success,
+                    size: 18,
+                  ),
                 )
-              : _isOfferConversation
-                  ? Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF059669), Color(0xFF10B981)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.35),
-                                blurRadius: 10,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 22),
-                          ),
-                        ),
-                        Positioned(
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                            width: 11,
-                            height: 11,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF22C55E),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isDark ? const Color(0xFF161722) : Colors.white,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : AppAvatar(
-                      radius: 19,
-                      imageUrl: widget.conversation.avatarUrl,
-                      fallbackText: widget.conversation.partnerName,
-                    ),
-          const SizedBox(width: 12),
+              : AppAvatar(
+                  radius: 18,
+                  imageUrl: widget.conversation.avatarUrl,
+                  fallbackText: widget.conversation.partnerName,
+                ),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -822,64 +258,25 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
                     Flexible(
                       child: Text(
                         widget.conversation.partnerName,
-                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+                        style: theme.textTheme.titleMedium,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     if (_isOfferConversation) ...[
-                      const SizedBox(width: 5),
-                      const Icon(Icons.verified_rounded, size: 16, color: Color(0xFF10B981)),
-                    ],
-                    if (_isAiBot) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E2235) : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: isDark ? const Color(0xFF2E344E) : const Color(0xFFE2E8F0),
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Text(
-                          'AI',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                            letterSpacing: 0.5,
-                          ),
-                        ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Icon(
+                        Icons.verified_rounded,
+                        size: 16,
+                        color: semantics.success,
                       ),
                     ],
                   ],
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF22C55E),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      _isAiBot
-                          ? 'Placement Assistant · Autonomous'
-                          : (_isOfferConversation
-                              ? 'Official Placement Drive · Verified'
-                              : 'Active Now'),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                Text(
+                  _isOfferConversation ? 'Placement offer' : 'Active',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: semantics.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -887,327 +284,53 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
         ],
       ),
       actions: [
-        if (_isOfferConversation)
-          IconButton(
-            tooltip: 'Offer Verified',
-            icon: const Icon(Icons.workspace_premium_rounded, color: Color(0xFF10B981), size: 22),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Verified Selection Offer from Campus Recruitment Drive'),
-                  behavior: SnackBarBehavior.floating,
-                  backgroundColor: Color(0xFF059669),
-                ),
-              );
-            },
-          ),
-        if (_isAiBot)
-          IconButton(
-            tooltip: 'Clear Chat',
-            icon: Icon(Icons.delete_sweep_outlined, size: 20, color: isDark ? Colors.white70 : const Color(0xFF475569)),
-            onPressed: _showClearAiChatDialog,
-          ),
-        if (_isAiBot)
-          IconButton(
-            tooltip: 'View Active Criteria',
-            icon: Icon(Icons.tune_rounded, size: 20, color: isDark ? Colors.white70 : const Color(0xFF475569)),
-            onPressed: _showCriteriaSheet,
-          ),
-        if (_isAiBot)
-          IconButton(
-            tooltip: 'Chat History',
-            icon: Icon(Icons.history_rounded, size: 20, color: isDark ? Colors.white70 : const Color(0xFF475569)),
-            onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
-          ),
         IconButton(
           tooltip: 'Refresh',
-          icon: Icon(Icons.refresh_rounded, size: 20, color: isDark ? Colors.white70 : const Color(0xFF475569)),
+          icon: const Icon(Icons.refresh_rounded),
           onPressed: _loadData,
         ),
       ],
     );
   }
 
-  Widget _buildChatHistorySidebar(ThemeData theme, bool isDark) {
-    final width = MediaQuery.of(context).size.width * 0.82;
-    final clampedWidth = width.clamp(280.0, 360.0);
-    final sessions = _aiSessions ?? const <Map<String, dynamic>>[];
-    final activeId = _activeSessionId ?? '';
-    final isLoading = _isLoadingSessions ?? false;
-
-    return Drawer(
-      width: clampedWidth,
-      backgroundColor: isDark ? const Color(0xFF131525) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(20),
-          bottomLeft: Radius.circular(20),
-        ),
-      ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.history_rounded, size: 18, color: Color(0xFF6366F1)),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Chat History',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.3,
-                      color: isDark ? Colors.white : const Color(0xFF0F172A),
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: ElevatedButton.icon(
-                onPressed: _startNewChat,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text(
-                  'New Chat',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6366F1),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              child: Text(
-                'PREVIOUS CHATS',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                ),
-              ),
-            ),
-            const Divider(height: 12, thickness: 0.6),
-            Expanded(
-              child: isLoading
-                  ? ListView.separated(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: 4,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, _) => const AppShimmer(
-                        child: SkeletonBox(height: 52, borderRadius: 10),
-                      ),
-                    )
-                  : sessions.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.chat_bubble_outline_rounded,
-                                  size: 36,
-                                  color: isDark ? const Color(0xFF33385B) : const Color(0xFFCBD5E1),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'No previous chats',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          itemCount: sessions.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 4),
-                          itemBuilder: (context, index) {
-                            final session = sessions[index];
-                            final sid = session['id'] as String? ?? '';
-                            final title = session['title'] as String? ?? 'Conversation';
-                            final lastMsg = session['last_message'] as String? ?? '';
-                            final time = session['time'] as String? ?? '';
-                            final isActive = sid == activeId ||
-                                (activeId.isEmpty && index == 0);
-
-                            return InkWell(
-                              onTap: () => _selectSession(sid),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: isActive
-                                      ? (isDark
-                                          ? const Color(0xFF6366F1).withValues(alpha: 0.18)
-                                          : const Color(0xFF6366F1).withValues(alpha: 0.1))
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: isActive
-                                      ? Border.all(
-                                          color: const Color(0xFF6366F1).withValues(alpha: 0.4),
-                                          width: 1,
-                                        )
-                                      : null,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  title,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                                                    color: isActive
-                                                        ? (isDark ? Colors.white : const Color(0xFF4F46E5))
-                                                        : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B)),
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                formatChatTimestamp(time),
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          if (lastMsg.isNotEmpty) ...[
-                                            const SizedBox(height: 3),
-                                            Text(
-                                              lastMsg,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    IconButton(
-                                      icon: Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 15,
-                                        color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                                      tooltip: 'Delete chat',
-                                      onPressed: () => _deleteSession(sid),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDateBadge(bool isDark) {
+  Widget _buildDateBadge(BuildContext context) {
+    final theme = Theme.of(context);
+    final semantics = AppSemanticColors.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Center(
         child: Text(
           'Today',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-            letterSpacing: 0.3,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: semantics.textSecondary,
           ),
         ),
       ),
     );
   }
 
-  Widget _buildOfferQuickReplies(bool isDark) {
-    final replies = [
-      'Thank you so much for the opportunity!',
-      'Thrilled and excited to join!',
-      'When can I expect the official offer letter?',
-      'Looking forward to next steps!',
+  Widget _buildOfferQuickReplies(BuildContext context) {
+    const replies = [
+      'Thank you for the opportunity.',
+      'I am excited to join.',
+      'When will the offer letter arrive?',
+      'Looking forward to the next steps.',
     ];
 
     return Container(
-      height: 42,
-      margin: const EdgeInsets.only(bottom: 6),
+      height: AppSpacing.minTapTarget,
+      margin: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: AppSpacing.horizontal(context),
+        ),
         scrollDirection: Axis.horizontal,
         itemCount: replies.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
         itemBuilder: (context, index) {
           final reply = replies[index];
           return ActionChip(
-            label: Text(
-              reply,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF065F46),
-              ),
-            ),
-            backgroundColor: isDark
-                ? const Color(0xFF064E3B).withValues(alpha: 0.5)
-                : const Color(0xFFECFDF5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(
-                color: isDark ? const Color(0xFF047857) : const Color(0xFFA7F3D0),
-                width: 1,
-              ),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            label: Text(reply),
             onPressed: () => _sendMessage(reply),
           );
         },
@@ -1215,10 +338,13 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
     );
   }
 
+  Widget _buildCelebrationCard(BuildContext context, ChatMessage msg) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
 
-  Widget _buildCelebrationCard(ChatMessage msg, bool isDark, ThemeData theme) {
     final fullText = msg.text;
-    String mainText = fullText;
+    var mainText = fullText;
     String? recruiterNote;
     if (fullText.contains('Recruiter Note:')) {
       final parts = fullText.split('Recruiter Note:');
@@ -1226,499 +352,230 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
       recruiterNote = parts.length > 1 ? parts[1].trim() : null;
     }
 
-    final companyMatch = RegExp(r'SELECTED for\s+([^!\n]+)', caseSensitive: false).firstMatch(fullText);
-    final companyName = companyMatch?.group(1)?.trim() ??
-        widget.conversation.partnerName.replaceAll(RegExp(r'[^\w\s]'), '').replaceAll('Offer Selection', '').trim();
+    final companyMatch = RegExp(
+      r'SELECTED for\s+([^!\n]+)',
+      caseSensitive: false,
+    ).firstMatch(fullText);
+    final companyName =
+        companyMatch?.group(1)?.trim() ??
+        widget.conversation.partnerName
+            .replaceAll(RegExp(r'[^\w\s]'), '')
+            .replaceAll('Offer Selection', '')
+            .trim();
 
-    final roundMatch = RegExp(r'passed\s+([^!\n]+?)\s+and have been', caseSensitive: false).firstMatch(fullText);
+    final roundMatch = RegExp(
+      r'passed\s+([^!\n]+?)\s+and have been',
+      caseSensitive: false,
+    ).firstMatch(fullText);
     final roundName = roundMatch?.group(1)?.trim();
 
     return Align(
       alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
+      child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.92,
+          maxWidth: MediaQuery.sizeOf(context).width * 0.92,
         ),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: LinearGradient(
-            colors: isDark
-                ? [const Color(0xFF0D281E), const Color(0xFF131D28)]
-                : [const Color(0xFFF0FDF4), const Color(0xFFF8FAFC)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          border: Border.all(
-            color: isDark ? const Color(0xFF10B981).withValues(alpha: 0.4) : const Color(0xFF86EFAC),
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF10B981).withValues(alpha: isDark ? 0.2 : 0.12),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF059669), Color(0xFF10B981)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: Row(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: AppCard(
+            borderColor: semantics.success.withValues(alpha: 0.45),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.workspace_premium_rounded, color: Colors.white, size: 22),
+                    Icon(
+                      Icons.workspace_premium_rounded,
+                      color: semantics.success,
                     ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'OFFICIAL SELECTION OFFER',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                          SizedBox(height: 1),
-                          Text(
-                            'Campus Recruitment Drive · Verified',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Selection offer',
+                        style: theme.textTheme.titleMedium,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 14),
-                          SizedBox(width: 4),
-                          Text(
-                            'SELECTED',
-                            style: TextStyle(
-                              color: Color(0xFF059669),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ],
-                      ),
+                    AppStatusBadge(
+                      icon: Icons.check_circle_rounded,
+                      label: 'Selected',
+                      foregroundColor: semantics.success,
+                      backgroundColor: semantics.successBg,
                     ),
                   ],
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+                const Divider(height: AppSpacing.xl),
+                Text(mainText, style: theme.textTheme.bodyMedium),
+                if (companyName.isNotEmpty ||
+                    (roundName != null && roundName.isNotEmpty)) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      if (companyName.isNotEmpty)
+                        AppStatusBadge(
+                          icon: Icons.business_rounded,
+                          label: companyName,
+                          foregroundColor: semantics.success,
+                          backgroundColor: semantics.successBg,
+                        ),
+                      if (roundName != null && roundName.isNotEmpty)
+                        AppStatusBadge(
+                          icon: Icons.task_alt_rounded,
+                          label: roundName,
+                          foregroundColor: scheme.primary,
+                          backgroundColor: scheme.primaryContainer,
+                        ),
+                    ],
+                  ),
+                ],
+                if (recruiterNote != null && recruiterNote.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  AppCard(
+                    color: scheme.surfaceContainerLow,
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('🎉', style: TextStyle(fontSize: 26)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            mainText,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              height: 1.45,
-                              color: isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (companyName.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF1E3A2F)
-                                  : const Color(0xFFDCFCE7),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isDark ? const Color(0xFF10B981).withValues(alpha: 0.5) : const Color(0xFF86EFAC),
-                                width: 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.business_rounded, size: 14, color: Color(0xFF059669)),
-                                const SizedBox(width: 5),
-                                Text(
-                                  companyName,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark ? const Color(0xFFA7F3D0) : const Color(0xFF065F46),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (roundName != null && roundName.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF1E293B)
-                                  : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-                                width: 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.task_alt_rounded, size: 14, color: isDark ? Colors.cyanAccent : const Color(0xFF0284C7)),
-                                const SizedBox(width: 5),
-                                Text(
-                                  roundName,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (recruiterNote != null && recruiterNote.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Container(
-                        width: double.infinity,
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1A222C) : const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isDark ? const Color(0xFF2E3B4E) : const Color(0xFFE2E8F0),
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: 3.5,
-                              child: Container(color: const Color(0xFF10B981)),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.rate_review_outlined, size: 14, color: Color(0xFF10B981)),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Recruiter Note',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 0.3,
-                                          color: isDark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    recruiterNote,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontStyle: FontStyle.italic,
-                                      height: 1.4,
-                                      color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF059669),
-                              side: const BorderSide(color: Color(0xFF10B981)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                            ),
-                            onPressed: () {
-                              _inputController.text = 'Thank you so much! I am thrilled to accept and join.';
-                            },
-                            icon: const Icon(Icons.reply_rounded, size: 16),
-                            label: const Text('Say Thanks ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF059669),
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                            ),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Congratulations on your placement at Google! Best of luck!'),
-                                  behavior: SnackBarBehavior.floating,
-                                  backgroundColor: Color(0xFF059669),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.celebration_rounded, size: 16),
-                            label: const Text('Celebrate ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.verified_outlined, size: 12, color: Color(0xFF10B981)),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Direct from Placement Portal',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                              ),
-                            ),
-                          ],
-                        ),
                         Text(
-                          formatChatTimestamp(msg.time),
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          'Recruiter note',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: semantics.textSecondary,
                           ),
                         ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(recruiterNote, style: theme.textTheme.bodyMedium),
                       ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton.secondary(
+                        label: 'Reply',
+                        icon: Icons.reply_rounded,
+                        onPressed: () {
+                          _inputController.text =
+                              'Thank you! I am excited to accept the offer.';
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: AppButton.primary(
+                        label: 'Acknowledge',
+                        backgroundColor: semantics.success,
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: const Text(
+                                'Congratulations on your selection!',
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                              backgroundColor: semantics.success,
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Placement portal',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      formatChatTimestamp(msg.time),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantics.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildMessageBubble(ChatMessage msg, bool isDark) {
+  Widget _buildMessageBubble(BuildContext context, ChatMessage msg) {
     if (!msg.isMe && _isOfferMessage(msg.text)) {
-      return _buildCelebrationCard(msg, isDark, Theme.of(context));
+      return _buildCelebrationCard(context, msg);
     }
 
-    final isBotMsg = !msg.isMe && _isAiBot;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantics = AppSemanticColors.of(context);
+
     final bubbleWidget = Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       constraints: BoxConstraints(
-        maxWidth: MediaQuery.of(context).size.width * 0.84,
+        maxWidth: MediaQuery.sizeOf(context).width * 0.84,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
       decoration: BoxDecoration(
-        gradient: msg.isMe
-            ? LinearGradient(
-                colors: isDark
-                    ? [const Color(0xFF4F46E5), const Color(0xFF4338CA)]
-                    : [const Color(0xFF2563EB), const Color(0xFF1D4ED8)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        color: msg.isMe
-            ? null
-            : isBotMsg
-                ? (isDark ? const Color(0xFF161824) : Colors.white)
-                : (isDark ? const Color(0xFF1E2130) : Colors.white),
-        border: msg.isMe
-            ? null
-            : Border.all(
-                color: isDark ? const Color(0xFF282D42) : const Color(0xFFE2E8F0),
-                width: 0.85,
-              ),
-        boxShadow: [
-          BoxShadow(
-            color: msg.isMe
-                ? const Color(0xFF2563EB).withValues(alpha: isDark ? 0.28 : 0.18)
-                : Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: msg.isMe ? scheme.primary : scheme.surface,
+        border: msg.isMe ? null : Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(16),
-          topRight: const Radius.circular(16),
-          bottomLeft: Radius.circular(msg.isMe ? 16 : 4),
-          bottomRight: Radius.circular(msg.isMe ? 4 : 16),
+          topLeft: const Radius.circular(AppSpacing.cardRadius),
+          topRight: const Radius.circular(AppSpacing.cardRadius),
+          bottomLeft: Radius.circular(msg.isMe ? AppSpacing.cardRadius : 4),
+          bottomRight: Radius.circular(msg.isMe ? 4 : AppSpacing.cardRadius),
         ),
       ),
       child: Column(
-        crossAxisAlignment: msg.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: msg.isMe
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
-          if (isBotMsg) ...[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.auto_awesome,
-                      size: 12,
-                      color: isDark ? const Color(0xFF818CF8) : const Color(0xFF64748B),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Assistant',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ),
-                GestureDetector(
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: msg.text));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Copied message to clipboard'),
-                        duration: Duration(seconds: 1),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Icon(
-                      Icons.copy_rounded,
-                      size: 13,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                    ),
-                  ),
-                ),
-              ],
+          if (!msg.isMe &&
+              msg.senderName.isNotEmpty &&
+              msg.senderName != 'Me') ...[
+            Text(
+              msg.senderName,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            const SizedBox(height: 6),
-          ] else if (!msg.isMe && msg.senderName.isNotEmpty && msg.senderName != 'Me') ...[
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.business_rounded,
-                  size: 11,
-                  color: isDark ? const Color(0xFF818CF8) : const Color(0xFF2563EB),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  msg.senderName,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? const Color(0xFF818CF8) : const Color(0xFF2563EB),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xs),
           ],
           Text(
             msg.text,
-            style: TextStyle(
-              color: msg.isMe
-                  ? Colors.white
-                  : (isDark ? AppColors.darkTextPrimary : const Color(0xFF0F172A)),
-              fontSize: 13.5,
-              height: 1.45,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: msg.isMe ? scheme.onPrimary : scheme.onSurface,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.xs),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 formatChatTimestamp(msg.time),
-                style: TextStyle(
+                style: theme.textTheme.bodySmall?.copyWith(
                   color: msg.isMe
-                      ? Colors.white.withValues(alpha: 0.75)
-                      : (isDark ? AppColors.darkTextSecondary : const Color(0xFF94A3B8)),
-                  fontSize: 10,
+                      ? scheme.onPrimary.withValues(alpha: 0.75)
+                      : semantics.textSecondary,
                 ),
               ),
               if (msg.isMe) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: AppSpacing.xs),
                 Icon(
                   Icons.done_all_rounded,
-                  size: 13,
-                  color: Colors.white.withValues(alpha: 0.8),
+                  size: 14,
+                  color: scheme.onPrimary.withValues(alpha: 0.8),
                 ),
               ],
             ],
@@ -1730,97 +587,74 @@ class _ChatInterfaceScreenState extends State<ChatInterfaceScreen> {
     return Align(
       alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onLongPress: isBotMsg
-            ? _showClearAiChatDialog
-            : () {
-                Clipboard.setData(ClipboardData(text: msg.text));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Message copied to clipboard'),
-                    duration: Duration(seconds: 1),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+        onLongPress: () {
+          Clipboard.setData(ClipboardData(text: msg.text));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Copied to clipboard.'),
+              duration: Duration(seconds: 1),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
         child: bubbleWidget,
       ),
     );
   }
 
-  Widget _buildInputBar(ThemeData theme, bool isDark) {
+  Widget _buildInputBar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.horizontal(context),
+        AppSpacing.sm,
+        AppSpacing.horizontal(context),
+        AppSpacing.md,
+      ),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF11131A) : Colors.white,
-        border: Border(
-          top: BorderSide(
-            color: isDark ? const Color(0xFF222636) : const Color(0xFFF1F5F9),
-            width: 1,
-          ),
-        ),
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       child: SafeArea(
         top: false,
         child: Row(
           children: [
             Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1A1C29) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: isDark ? const Color(0xFF2B2F42) : const Color(0xFFE2E8F0),
-                    width: 0.8,
-                  ),
+              child: TextField(
+                controller: _inputController,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.send,
+                decoration: const InputDecoration(
+                  hintText: 'Type a message…',
                 ),
-                child: TextField(
-                  controller: _inputController,
-                  minLines: 1,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.send,
-                  decoration: InputDecoration(
-                    hintText: _isAiBot
-                        ? 'Message Assistant...'
-                        : 'Type a message...',
-                    hintStyle: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    filled: false,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                  onSubmitted: (_) => _sendMessage(),
-                ),
+                onSubmitted: (_) => _sendMessage(),
               ),
             ),
-            const SizedBox(width: 8),
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF4F46E5) : const Color(0xFF1E293B),
-                shape: BoxShape.circle,
-              ),
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                tooltip: 'Send message',
-                icon: _isSending
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 19),
+            const SizedBox(width: AppSpacing.sm),
+            SizedBox(
+              width: AppSpacing.minTapTarget,
+              height: AppSpacing.minTapTarget,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  shape: const CircleBorder(),
+                ),
                 onPressed: _isSending ? null : () => _sendMessage(),
+                child: Tooltip(
+                  message: 'Send message',
+                  child: _isSending
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: scheme.onPrimary,
+                          ),
+                        )
+                      : const Icon(Icons.arrow_upward_rounded),
+                ),
               ),
             ),
           ],

@@ -25,7 +25,9 @@ class MarkdownView extends StatelessWidget {
     }
 
     final chatTheme = ChatTheme.of(context);
-    final styleSheet = _buildStyleSheet(chatTheme);
+    final baseStyle = (Theme.of(context).textTheme.bodyLarge ?? const TextStyle())
+        .merge(chatTheme.assistantTextStyle);
+    final styleSheet = _buildStyleSheet(chatTheme, baseStyle);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -44,7 +46,7 @@ class MarkdownView extends StatelessWidget {
           child = StreamingText(
             text: segment.content,
             isStreaming: true,
-            style: chatTheme.assistantTextStyle,
+            style: baseStyle,
           );
         } else {
           child = _MemoizedMarkdownSegment(
@@ -80,8 +82,7 @@ class MarkdownView extends StatelessWidget {
     ).hasMatch(text);
   }
 
-  MarkdownStyleSheet _buildStyleSheet(ChatTheme chatTheme) {
-    final base = chatTheme.assistantTextStyle;
+  MarkdownStyleSheet _buildStyleSheet(ChatTheme chatTheme, TextStyle base) {
     return MarkdownStyleSheet(
       p: base,
       pPadding: const EdgeInsets.only(bottom: 4),

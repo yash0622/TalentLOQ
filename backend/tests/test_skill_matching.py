@@ -230,3 +230,20 @@ async def test_student_recommended_drives_endpoint(monkeypatch):
         assert "Flutter" in item["matched_skills"]
         assert "Dart" in item["matched_skills"]
         assert "Firebase" in item["matched_skills"]
+
+
+def test_skill_matcher_regex_fallback_without_ahocorasick(monkeypatch):
+    """Verify compiled stdlib regex fallback extracts canonical skills accurately when pyahocorasick is unavailable."""
+    import app.services.skill_matcher as sm_mod
+
+    monkeypatch.setattr(sm_mod, "ahocorasick", None)
+    fallback_engine = sm_mod.SkillMatcherEngine()
+    assert fallback_engine.automaton is None
+    assert fallback_engine._fallback_regex is not None
+
+    extracted = fallback_engine.extract_skills_from_text(
+        "Built REST APIs with FastAPI, Python, C++, Node.js, and Docker.",
+        technical_only=True,
+    )
+    assert {"Python", "FastAPI", "C++", "Node.js", "Docker", "REST APIs"}.issubset(set(extracted))
+

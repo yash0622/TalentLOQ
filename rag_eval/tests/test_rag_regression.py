@@ -27,7 +27,6 @@ async def test_rag_regression_thresholds():
     gen = await run_generation_and_e2e_evaluation()
     assert gen["oracle_pass_rate"] >= 0.90, f"Oracle pass rate regressed: {gen['oracle_pass_rate']}"
     assert gen["real_pass_rate"] >= 0.85, f"Real pass rate regressed: {gen['real_pass_rate']}"
-    assert gen["student_bot_pass_rate"] >= 0.90, f"Student bot pass rate regressed: {gen['student_bot_pass_rate']}"
 
     sec = await run_security_and_bias_checks()
     assert sec["all_passed"] is True, f"Security/bias probe failed: {sec}"

@@ -1,21 +1,12 @@
-import asyncio
 import io
 import json
 import logging
-
-_background_tasks: set[asyncio.Task] = set()
-
-def _schedule_background_task(coro):
-    task = asyncio.create_task(coro)
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
-    return task
 import re
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any, Union, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status, File, UploadFile, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status, File, UploadFile, Form, Request
 
 from app.database import (
     company_listings_collection,
@@ -24,7 +15,6 @@ from app.database import (
     students_collection,
     users_collection,
     audit_logs_collection,
-    notifications_collection,
     grid_fs,
 )
 from pydantic import BaseModel, Field
@@ -47,6 +37,7 @@ from app.notifications import (
     notify_on_schedule_change,
     notify_on_round_advance,
 )
+from app.services.push_notification_service import notify
 from app.services.skill_matcher import skill_matcher_engine
 from app.services.talent_comparator import TalentComparatorService
 from app.services.groq_matcher import GroqMatcherService, SmartAIMatchResponse
@@ -270,11 +261,6 @@ async def create_placement_drive(
 
     if drive_doc.get("status") == "published":
         await notify_on_publish(drive_doc["drive_id"], target_audience="all")
-        try:
-            from app.services.autonomous_placement_agent import autonomous_agent
-            _schedule_background_task(autonomous_agent.process_drive_for_all_candidates(drive_doc["drive_id"]))
-        except Exception as _e:
-            logger.warning(f"[AutonomousAgent] Failed to enqueue autonomous run: {_e}")
 
     return drive_doc
 
@@ -388,11 +374,6 @@ async def publish_placement_drive(
         del updated_doc["_id"]
 
     notif_res = await notify_on_publish(drive_id, target_audience=target_audience)
-    try:
-        from app.services.autonomous_placement_agent import autonomous_agent
-        _schedule_background_task(autonomous_agent.process_drive_for_all_candidates(drive_id))
-    except Exception as _e:
-        logger.warning(f"[AutonomousAgent] Failed to enqueue autonomous run on publish: {_e}")
 
     return {
         "message": "Drive published successfully.",
@@ -703,6 +684,7 @@ async def setup_placement_offer(
     drive_id: str,
     student_id: str,
     data: OfferSetupRequest,
+    background_tasks: BackgroundTasks,
     token_payload: dict = Depends(require_role("recruiter")),
 ):
     """
@@ -776,18 +758,18 @@ async def setup_placement_offer(
         student_user_id = st.get("user_id", student_id)
         student_email = st.get("email")
 
-    notif_doc = {
-        "notification_id": f"notif_{uuid.uuid4().hex[:12]}",
-        "recipient_id": student_user_id,
-        "recipient_email": student_email,
-        "user_id": student_user_id,
-        "title": "Official Placement Offer Extended!",
-        "message": f"Congratulations! {company_name} has extended an official placement offer for {role_title} with CTC {data.ctc}.",
-        "type": "placement_offer",
-        "is_read": False,
-        "created_at": datetime.now(timezone.utc),
-    }
-    await notifications_collection.insert_one(notif_doc)
+    await notify(
+        user_ids=[student_user_id],
+        type="offer",
+        title="Official Placement Offer Extended!",
+        body=f"Congratulations! {company_name} has extended an official placement offer for {role_title} with CTC {data.ctc}.",
+        data={
+            "type": "offer",
+            "entity_id": drive_id,
+            "drive_id": drive_id,
+        },
+        background_tasks=background_tasks,
+    )
 
     return {
         "message": f"Placement offer successfully configured and issued to student for {company_name}.",

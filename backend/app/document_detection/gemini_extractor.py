@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 from app.services.llm_logger import log_llm_usage
+from app.services.llm_service import FREE_GEMINI_MODELS, FREE_MISTRAL_MODELS, llm_service
 logger = logging.getLogger("talentloq.gemini_extractor")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
@@ -29,6 +30,8 @@ except ImportError:
 class GeminiDocumentExtractor:
     @classmethod
     def get_client(cls) -> Optional[Any]:
+        if llm_service.gemini_client is not None:
+            return llm_service.gemini_client
         if not _genai_available or not GEMINI_API_KEY:
             return None
         try:
@@ -235,11 +238,8 @@ Return strictly valid JSON with this exact structure:
         filename: str,
         ocr_text: str
     ) -> Optional[Dict[str, Any]]:
-        # Candidate models prioritized by stability, response speed, and generous quota
-        candidate_models = [
-            "gemini-2.0-flash",
-            "gemini-1.5-flash",
-        ]
+        # Use central Gemini model cascade (avoids deprecated gemini-1.5-flash)
+        candidate_models = FREE_GEMINI_MODELS
 
         contents = []
         mime_type = "application/pdf"
@@ -336,25 +336,18 @@ Return strictly valid JSON with this exact structure:
                     if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "503" in err_str or "UNAVAILABLE" in err_str:
                         logger.warning("Gemini model=%s hit quota/capacity limit (failing over): %s", model_name, err_str[:120])
                         break
-        # Mistral fallback if all Gemini models failed or were exhausted
-        mistral_key = os.getenv("MISTRAL_API_KEY", "").strip()
-        if mistral_key and ocr_text:
+        # Mistral fallback using shared LLMService client if all Gemini models failed or were exhausted
+        if llm_service.mistral_client and ocr_text:
+            model_name = FREE_MISTRAL_MODELS[-1] if FREE_MISTRAL_MODELS else "mistral-small-latest"
             try:
-                import httpx
-                resp = httpx.post(
-                    "https://api.mistral.ai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {mistral_key}", "Content-Type": "application/json"},
-                    json={
-                        "model": "mistral-small-latest",
-                        "messages": [{"role": "user", "content": f"{prompt}\n\nDocument Text:\n{ocr_text[:3000]}"}],
-                        "response_format": {"type": "json_object"},
-                    },
-                    timeout=12.0
+                resp = llm_service.mistral_client.chat.complete(
+                    model=model_name,
+                    messages=[{"role": "user", "content": f"{prompt}\n\nDocument Text:\n{ocr_text[:3000]}"}],
+                    response_format={"type": "json_object"},
                 )
-                if resp.status_code == 200:
-                    raw = resp.json()["choices"][0]["message"]["content"]
-                    logger.info("Mistral fallback document extraction succeeded via mistral-small-latest")
-                    return json.loads(raw)
+                raw = (resp.choices[0].message.content or "").strip()
+                logger.info("Mistral fallback document extraction succeeded via %s", model_name)
+                return json.loads(raw)
             except Exception as e:
                 logger.warning("Mistral fallback document extraction failed: %s", e)
 

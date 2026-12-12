@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../core/motion/app_motion.dart';
-import '../theme/app_colors.dart';
 import 'skeleton_widgets.dart';
 
 /// Performance-optimized cached network image with bounded decode size and fade-in.
@@ -27,11 +26,10 @@ class CachedAppImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
 
     if (imageUrl.isEmpty || !imageUrl.startsWith('http')) {
-      return _buildFallback(isDark);
+      return _buildFallback(context, scheme);
     }
 
     final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -54,10 +52,10 @@ class CachedAppImage extends StatelessWidget {
       fadeInCurve: AppMotion.enter,
       placeholder: (context, url) => SkeletonBox(
         width: width,
-        height: height ?? 40,
+        height: height ?? width ?? 40,
         borderRadius: borderRadius,
       ),
-      errorWidget: (context, url, error) => _buildFallback(isDark),
+      errorWidget: (context, url, error) => _buildFallback(context, scheme),
     );
 
     if (borderRadius > 0) {
@@ -70,13 +68,15 @@ class CachedAppImage extends StatelessWidget {
     return imageWidget;
   }
 
-  Widget _buildFallback(bool isDark) {
+  Widget _buildFallback(BuildContext context, ColorScheme scheme) {
     final text = fallbackText?.trim();
     final hasText = text != null && text.isNotEmpty;
 
     String? initial;
     if (hasText) {
-      final clean = text.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '').trim();
+      final clean = text
+          .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '')
+          .trim();
       if (clean.isNotEmpty) {
         initial = clean.characters.first.toUpperCase();
       } else if (text.characters.isNotEmpty) {
@@ -84,28 +84,25 @@ class CachedAppImage extends StatelessWidget {
       }
     }
 
+    final sizeRef = height ?? width ?? 40;
+
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurfaceContainerHigh : AppColors.lightSurfaceContainer,
+        color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(borderRadius),
       ),
       child: Center(
         child: initial != null && initial.isNotEmpty
             ? Text(
                 initial,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: (height ?? 40) * 0.4,
-                  color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: sizeRef * 0.4,
+                  color: scheme.primary,
                 ),
               )
-            : Icon(
-                fallbackIcon,
-                size: (height ?? 40) * 0.5,
-                color: isDark ? AppColors.darkPrimary : AppColors.lightPrimary,
-              ),
+            : Icon(fallbackIcon, size: sizeRef * 0.5, color: scheme.primary),
       ),
     );
   }

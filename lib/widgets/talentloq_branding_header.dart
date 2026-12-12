@@ -24,11 +24,10 @@ class TalentloqBrandingHeader extends StatelessWidget {
         errorBuilder: (context, error, stackTrace) {
           return Text(
             'TalentLOQ',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: height * 0.6,
-              color: isDark ? Colors.white : const Color(0xFF1F4E79),
-            ),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: height * 0.6,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
           );
         },
       );
@@ -48,7 +47,7 @@ class TalentloqBrandingHeader extends StatelessWidget {
         return Icon(
           Icons.insights_rounded,
           size: height * 0.7,
-          color: isDark ? Colors.white : const Color(0xFF1F4E79),
+          color: Theme.of(context).colorScheme.onSurface,
         );
       },
     );
