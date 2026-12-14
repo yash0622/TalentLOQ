@@ -560,4 +560,51 @@ async def test_delete_document_instantly_clears_profile_values(monkeypatch):
         assert "tenth_percentage" not in call_args["$set"]["verified_fields"]
 
 
+@pytest.mark.asyncio
+async def test_confidence_gated_external_ai_disabled_in_tests(monkeypatch):
+    """Verify default allow_external_ai=None stays offline during pytest/FAST_TEST_MODE, but works when explicitly enabled."""
+    import app.document_detection.service as doc_service
+    from app.document_detection.gemini_extractor import GeminiDocumentExtractor
+    from fastapi import UploadFile
+    import io
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(doc_service.students_collection, "find_one", AsyncMock(return_value={
+        "student_id": "std_ai_gate",
+        "user_id": "std_ai_gate",
+        "full_name": "Test User",
+        "university": "GSFC University",
+        "documents": {},
+        "verified_fields": {},
+    }))
+    monkeypatch.setattr(doc_service.students_collection, "update_one", AsyncMock())
+    monkeypatch.setattr(doc_service.verification_documents_collection, "find_one", AsyncMock(return_value=None))
+    monkeypatch.setattr(doc_service.verification_documents_collection, "insert_one", AsyncMock())
+    monkeypatch.setattr(doc_service.verification_audits_collection, "insert_many", AsyncMock())
+    monkeypatch.setattr(doc_service.grid_fs, "upload_from_stream", AsyncMock(return_value="mock_grid_ai_gate"))
+
+    called = {"count": 0}
+
+    def _fake_extract(**kwargs):
+        called["count"] += 1
+        return {"student_name": "Test User", "cgpa": 8.4, "active_backlogs": 0, "enrollment_no": "24BT04D999"}
+
+    monkeypatch.setattr(GeminiDocumentExtractor, "extract_ug_marksheet", staticmethod(_fake_extract))
+
+    ambiguous_ug = b"GSFC UNIVERSITY\nGRADE CARD SEMESTER 4\nName: Test User\nResult: PASS\n"
+
+    # 1. Default allow_external_ai=None under pytest stays offline
+    f1 = UploadFile(file=io.BytesIO(ambiguous_ug), filename="ug1.txt", headers={"content-type": "text/plain"})
+    await doc_service.DocumentVerificationService.process_document_upload(f1, "std_ai_gate", target_type="UG_MARKSHEET")
+    assert called["count"] == 0
+
+    # 2. Explicit allow_external_ai=True engages Vision OCR fallback when local parser misses CGPA
+    f2 = UploadFile(file=io.BytesIO(ambiguous_ug), filename="ug2.txt", headers={"content-type": "text/plain"})
+    res2 = await doc_service.DocumentVerificationService.process_document_upload(
+        f2, "std_ai_gate", target_type="UG_MARKSHEET", allow_external_ai=True
+    )
+    assert called["count"] == 1
+    assert res2.extracted_fields["cgpa"] == 8.4
+
+
 

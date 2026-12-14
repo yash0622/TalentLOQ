@@ -201,5 +201,55 @@ async def test_llm_service_stream_non_blocking_and_active_models(monkeypatch):
     assert "".join(chunks) == "Hello World"
 
 
+def test_academic_provenance_cache_key_and_blindspots():
+    """Verify academic verification status feeds cache key invalidation and heuristic blindspots."""
+    unverified = {
+        "CGPA": 8.4,
+        "active_backlogs": 0,
+        "document_verification_status": "pending",
+        "documents": {},
+    }
+    verified_with_backlog = {
+        "CGPA": 8.4,
+        "active_backlogs": 1,
+        "document_verification_status": "verified",
+        "documents": {"ug_marksheet": {"status": "VERIFIED"}},
+    }
+
+    prov_a = GroqMatcherService._extract_academic_provenance(unverified)
+    prov_b = GroqMatcherService._extract_academic_provenance(verified_with_backlog)
+    assert prov_a["is_verified"] is False
+    assert prov_b["is_verified"] is True
+    assert "ug_marksheet" in prov_b["verified_docs"]
+
+    key_a = GroqMatcherService._compute_cache_key("s1", "d1", ["Python"], ["Python"], provenance_sig=prov_a["sig"])
+    key_b = GroqMatcherService._compute_cache_key("s1", "d1", ["Python"], ["Python"], provenance_sig=prov_b["sig"])
+    assert key_a != key_b
+
+    fb_unverified = GroqMatcherService._compute_heuristic_fallback(
+        student_skills=["Python"],
+        deployment_skills=[],
+        internships=[],
+        projects=[],
+        req_skills=["Python"],
+        company_name="Acme",
+        drive_title="Backend Engineer",
+        academic_provenance=prov_a,
+    )
+    assert any("unverified" in b.lower() for b in fb_unverified.recruiter_cheat_sheet.blindspots)
+
+    fb_backlog = GroqMatcherService._compute_heuristic_fallback(
+        student_skills=["Python"],
+        deployment_skills=[],
+        internships=[],
+        projects=[],
+        req_skills=["Python"],
+        company_name="Acme",
+        drive_title="Backend Engineer",
+        academic_provenance=prov_b,
+    )
+    assert any("backlog" in b.lower() for b in fb_backlog.recruiter_cheat_sheet.blindspots)
+
+
 
 

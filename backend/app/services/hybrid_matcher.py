@@ -73,6 +73,20 @@ async def get_text_embedding_async(text: Optional[str]) -> Optional[List[float]]
     return await asyncio.to_thread(get_text_embedding, text)
 
 
+def _scaled_cosine_similarity(vec_a: List[float], vec_b: List[float]) -> Optional[float]:
+    try:
+        arr_a = np.array(vec_a, dtype=np.float32)
+        arr_b = np.array(vec_b, dtype=np.float32)
+        norm_a = float(np.linalg.norm(arr_a))
+        norm_b = float(np.linalg.norm(arr_b))
+        if norm_a > 0 and norm_b > 0:
+            raw_sim = float(np.dot(arr_a, arr_b) / (norm_a * norm_b))
+            return max(0.0, min(1.0, (raw_sim - 0.3) / 0.65))
+    except Exception as e:
+        print(f"[HybridMatcher] Vector dot-product error: {e}")
+    return None
+
+
 def compute_hybrid_match_score(
     resume_text: Optional[str] = None,
     job_description: Optional[str] = None,
@@ -112,39 +126,20 @@ def compute_hybrid_match_score(
     if not job_str and job_skills:
         job_str = "Required Skills: " + ", ".join(job_skills)
 
-    # Fast path: Pre-computed vector cosine similarity (0.01ms)
+    # Semantic cosine similarity (pre-computed vectors fast-path, else chunk-pooled FastEmbed)
     cos_sim = 0.75
-    if resume_vector and job_vector and len(resume_vector) == len(job_vector):
-        try:
-            r_vec = np.array(resume_vector, dtype=np.float32)
-            j_vec = np.array(job_vector, dtype=np.float32)
-            norm_r = np.linalg.norm(r_vec)
-            norm_j = np.linalg.norm(j_vec)
-            if norm_r > 0 and norm_j > 0:
-                raw_sim = float(np.dot(r_vec, j_vec) / (norm_r * norm_j))
-                cos_sim = max(0.0, min(1.0, (raw_sim - 0.3) / 0.65))
-        except Exception as e:
-            print(f"[HybridMatcher] Vector dot-product error: {e}")
-    elif resume_str or job_str:
-        # On-the-fly model inference if vectors missing
-        # ponytail: sync path here, callers in async endpoints should pre-compute vectors
-        model = get_embed_model()
-        if model is not None and resume_str and job_str:
-            try:
-                def _embed_pair():
-                    return list(model.embed([resume_str[:2000], job_str[:2000]]))
-                # Use sync call — this function is sync itself; async callers
-                # should pre-compute vectors via get_text_embedding_async
-                embeddings = _embed_pair()
-                r_vec = np.array(embeddings[0], dtype=np.float32)
-                j_vec = np.array(embeddings[1], dtype=np.float32)
-                norm_r = np.linalg.norm(r_vec)
-                norm_j = np.linalg.norm(j_vec)
-                if norm_r > 0 and norm_j > 0:
-                    raw_sim = float(np.dot(r_vec, j_vec) / (norm_r * norm_j))
-                    cos_sim = max(0.0, min(1.0, (raw_sim - 0.3) / 0.65))
-            except Exception as e:
-                print(f"[HybridMatcher] FastEmbed calculation error: {e}")
+    r_vec = resume_vector
+    j_vec = job_vector
+    if (r_vec is None or j_vec is None) and resume_str and job_str:
+        if r_vec is None:
+            r_vec = get_text_embedding(resume_str)
+        if j_vec is None:
+            j_vec = get_text_embedding(job_str)
+
+    if r_vec and j_vec and len(r_vec) == len(j_vec):
+        sim = _scaled_cosine_similarity(r_vec, j_vec)
+        if sim is not None:
+            cos_sim = sim
 
     # Sparse Keyword & Token Overlap
     lexical_score = skill_overlap_ratio
@@ -176,7 +171,7 @@ def compute_hybrid_match_score(
         skill_penalty = 15
 
     final_score = base_score + dep_bonus + internship_bonus - skill_penalty
-    final_score = max(25, min(99, final_score))
+    final_score = max(0, min(99, final_score))
 
     # Fit Tier Classification
     if final_score >= 85:

@@ -21,6 +21,10 @@ class ChatScreen extends StatefulWidget {
   final List<String> suggestions;
   final String hintText;
   final Future<ChatMessage?> Function(String prompt) onSendMessage;
+  final Stream<String> Function(
+    String prompt,
+    void Function(ChatMessage resolved) onResolved,
+  )? onStreamMessage;
   final ValueChanged<ChatMessage>? onUserMessageAdded;
   final ValueChanged<ChatMessage>? onAssistantMessageCommitted;
   final void Function(ChatMessage message, MessageFeedback feedback)?
@@ -35,6 +39,7 @@ class ChatScreen extends StatefulWidget {
     super.key,
     required this.messages,
     required this.onSendMessage,
+    this.onStreamMessage,
     this.isLoadingHistory = false,
     this.emptyTitle = 'How can I help today?',
     this.emptySubtitle =
@@ -120,6 +125,21 @@ class ChatScreenState extends State<ChatScreen> {
     _announce('Assistant is responding');
 
     final reduceMotion = AppMotion.reduceMotion(context);
+    if (widget.onStreamMessage != null) {
+      final tokenStream = widget.onStreamMessage!(
+        prompt,
+        (resolved) => _resolvedBotMessage = resolved,
+      );
+      _streamController.startStream(
+        tokenStream,
+        onFirstToken: () {
+          _listKey.currentState?.scrollToBottom(animated: false);
+        },
+        onCompleted: _finalizeStream,
+      );
+      return;
+    }
+
     await _streamController.startFromFuture(
       () async {
         final bot = await widget.onSendMessage(prompt);

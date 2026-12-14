@@ -13,6 +13,8 @@ import asyncio
 import hashlib
 import io
 import logging
+import os
+import sys
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
@@ -60,11 +62,14 @@ class DocumentVerificationService:
         file: UploadFile,
         user_id: str,
         target_type: Optional[str] = None,  # RESUME, TENTH_MARKSHEET, TWELFTH_OR_DIPLOMA, UG_MARKSHEET
-        allow_external_ai: bool = False,
+        allow_external_ai: Optional[bool] = None,
     ) -> DocumentVerificationResult:
         """
         Executes the full end-to-end verification pipeline on an uploaded academic document.
         """
+        if allow_external_ai is None:
+            has_gemini_key = bool((os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip())
+            allow_external_ai = has_gemini_key and os.getenv("FAST_TEST_MODE") != "1" and "pytest" not in sys.modules
         contents = await file.read()
         clean_filename, content_type = validate_file_upload(file, contents)
 

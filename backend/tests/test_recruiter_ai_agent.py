@@ -1411,3 +1411,250 @@ async def test_identity_help_markdown_and_streaming_parity():
         assert "•" not in sync_help["text"]
         assert "Chintan Sharma" in sync_help["text"]
         assert "Jaitra" not in sync_help["text"]
+
+
+# ==========================================
+# 11. RAG UPGRADES 1-4 REGRESSION TESTS
+# ==========================================
+
+@pytest.mark.asyncio
+async def test_upgrade1_project_resume_semantic_fallback():
+    """Upgrade 1: fallback retrieves project/resume evidence while refusing truly missing explicit skills."""
+    def _make_cursor(docs):
+        c = MagicMock()
+        c.sort.return_value = c
+        c.limit.return_value = c
+        c.to_list = AsyncMock(return_value=docs)
+        return c
+
+    pool = [
+        {
+            "_id": "s-pay-1",
+            "student_id": "std-pay-1",
+            "full_name": "Kavya Nair",
+            "cgpa": 8.4,
+            "branch": "Computer Science",
+            "skills": ["Python", "FastAPI"],
+            "projects": [{"title": "PayFlow", "description": "Built idempotent Stripe payment gateway webhooks."}],
+            "resume_text": "Engineered Stripe payment gateway reconciliation microservice in FastAPI.",
+        },
+        {
+            "_id": "s-unrel-2",
+            "student_id": "std-unrel-2",
+            "full_name": "Mehul Joshi",
+            "cgpa": 8.9,
+            "branch": "Computer Science",
+            "skills": ["React", "CSS"],
+            "projects": [{"title": "Portfolio", "description": "Static personal website."}],
+            "resume_text": "Frontend UI templates and typography.",
+        },
+    ]
+
+    # 1. Conceptual query unindexed in skills[] ("payment gateway"): broad scan filters to matching student
+    okf_concept = RecruiterHybridAgent.parse_query_okf("Find students with payment gateway experience")
+    col_fallback = MagicMock()
+    col_fallback.find.side_effect = [_make_cursor(pool)]
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=col_fallback), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", None):
+        res_concept = await RecruiterHybridAgent.retrieve_rag_context(okf_concept)
+        assert [c["student_id"] for c in res_concept] == ["std-pay-1"]
+        assert res_concept[0]["resume_snippet"] is not None
+        assert "payment gateway" in res_concept[0]["resume_snippet"].lower()
+
+    # 2. Explicit captured term missing in skills[]: primary empty, fallback finds match via project/resume
+    okf_webhooks = RecruiterHybridAgent.parse_query_okf("Find students knowing webhooks")
+    col_webhooks = MagicMock()
+    col_webhooks.find.side_effect = [_make_cursor([]), _make_cursor(pool)]
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=col_webhooks), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", None):
+        res = await RecruiterHybridAgent.retrieve_rag_context(okf_webhooks)
+        assert [c["student_id"] for c in res] == ["std-pay-1"]
+        assert res[0]["resume_snippet"] is not None
+        assert "webhook" in res[0]["resume_snippet"].lower()
+
+    # Refusal guard: explicit skill missing from both skills[] and project/resume returns []
+    okf_missing = RecruiterHybridAgent.parse_query_okf("Find candidates knowing Haskell")
+    col_missing = MagicMock()
+    col_missing.find.side_effect = [_make_cursor([]), _make_cursor(pool)]
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=col_missing), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", None):
+        res_empty = await RecruiterHybridAgent.retrieve_rag_context(okf_missing)
+        assert res_empty == []
+
+
+@pytest.mark.asyncio
+async def test_upgrade2_drive_candidate_search_and_round_feedback():
+    """Upgrade 2: drive-scoped candidate lookup joins drives + applications + students with round feedback."""
+    # Ensure aggregate analytics remain intact
+    assert RecruiterHybridAgent.parse_query_okf("Most applicants")["intent"] == "drive_analysis"
+
+    okf_drive = RecruiterHybridAgent.parse_query_okf("Show Round 1 feedback for Google")
+    assert okf_drive["intent"] == "drive_candidate_search"
+    assert okf_drive["drive_query"] == "google"
+
+    def _make_cursor(docs):
+        c = MagicMock()
+        c.sort.return_value = c
+        c.limit.return_value = c
+        c.to_list = AsyncMock(return_value=docs)
+        return c
+
+    drives_col = MagicMock(find=MagicMock(return_value=_make_cursor([
+        {"_id": "d-oid", "drive_id": "drv-goog", "company_name": "Google", "role": "SWE Intern"}
+    ])))
+    apps_col = MagicMock(find=MagicMock(return_value=_make_cursor([
+        {
+            "drive_id": "drv-goog",
+            "student_id": "std-chintan",
+            "current_round": "Technical Round 1",
+            "status": "Shortlisted",
+            "feedback": "Strong graph problem solving and clean Python code.",
+        }
+    ])))
+    students_col = MagicMock(find=MagicMock(return_value=_make_cursor([
+        {
+            "_id": "s-oid",
+            "student_id": "std-chintan",
+            "full_name": "Chintan Sharma",
+            "cgpa": 8.2,
+            "branch": "Computer Science",
+            "skills": ["Python", "Flutter"],
+        }
+    ])))
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_drives_col", return_value=drives_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_applications_col", return_value=apps_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=students_col), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", None):
+        candidates = await RecruiterHybridAgent.retrieve_rag_context(okf_drive)
+        assert len(candidates) == 1
+        c0 = candidates[0]
+        assert c0["application_round"] == "Technical Round 1"
+        assert c0["round_status"] == "Shortlisted"
+        assert "graph problem solving" in (c0["round_feedback"] or "").lower()
+
+        fb_reply = RecruiterHybridAgent.synthesize_fallback_response("Show Round 1 feedback for Google", okf_drive, candidates)
+        assert "Technical Round 1" in fb_reply
+        assert "Shortlisted" in fb_reply
+
+
+@pytest.mark.asyncio
+async def test_upgrade3_boolean_filters_and_exact_cohort_counts():
+    """Upgrade 3: boolean AND / exclude_skills / batch / verified_only filters & exact cohort counts."""
+    okf = RecruiterHybridAgent.parse_query_okf(
+        "How many verified 2026 CSE candidates know both Python and Docker without Java?"
+    )
+    assert okf["is_count_query"] is True
+    assert okf["verified_only"] is True
+    assert okf["graduation_year"] == "2026"
+    assert okf["match_mode"] == "all"
+    assert "python" in okf["explicit_skills"]
+    assert "docker" in okf["explicit_skills"]
+    assert "java" in okf["exclude_skills"]
+
+    docs = [
+        {
+            "_id": "1", "student_id": "s1", "full_name": "Aarav Pass",
+            "cgpa": 8.5, "branch": "Computer Science", "graduation_year": 2026,
+            "skills": ["Python", "Docker"], "document_verification_status": "verified",
+        },
+        {
+            "_id": "2", "student_id": "s2", "full_name": "Excluded Java",
+            "cgpa": 9.0, "branch": "Computer Science", "graduation_year": 2026,
+            "skills": ["Python", "Docker", "Java"], "document_verification_status": "verified",
+        },
+        {
+            "_id": "3", "student_id": "s3", "full_name": "Missing Docker",
+            "cgpa": 8.7, "branch": "Computer Science", "graduation_year": 2026,
+            "skills": ["Python"], "document_verification_status": "verified",
+        },
+        {
+            "_id": "4", "student_id": "s4", "full_name": "Wrong Batch",
+            "cgpa": 8.8, "branch": "Computer Science", "graduation_year": 2025,
+            "skills": ["Python", "Docker"], "document_verification_status": "verified",
+        },
+        {
+            "_id": "5", "student_id": "s5", "full_name": "Unverified Student",
+            "cgpa": 8.9, "branch": "Computer Science", "graduation_year": 2026,
+            "skills": ["Python", "Docker"], "document_verification_status": "pending",
+        },
+    ]
+
+    mock_cursor = MagicMock()
+    mock_cursor.sort.return_value = mock_cursor
+    mock_cursor.limit.return_value = mock_cursor
+    mock_cursor.to_list = AsyncMock(return_value=docs)
+    students_col = MagicMock(find=MagicMock(return_value=mock_cursor))
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=students_col), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", None):
+        candidates = await RecruiterHybridAgent.retrieve_rag_context(okf)
+        assert [c["student_id"] for c in candidates] == ["s1"]
+
+        okf_cnt = dict(okf, exact_count=len(candidates))
+        ans = RecruiterHybridAgent.synthesize_fallback_response(okf["raw_query"], okf_cnt, candidates)
+        assert "**1**" in ans
+        assert "Aarav Pass" in ans
+
+
+@pytest.mark.asyncio
+async def test_upgrade4_multi_turn_filter_refinement_and_persistence():
+    """Upgrade 4: follow-up refinement merges prior bot_doc okf_state and persists updated okf_state."""
+    saved_docs = []
+
+    async def _capture_insert(doc):
+        saved_docs.append(doc)
+
+    prior_turn_doc = {
+        "sender_id": "recruiter_ai_bot",
+        "text": "Found 2 Python developers.",
+        "okf_state": {
+            "intent": "search_candidates",
+            "explicit_skills": ["python"],
+            "target_skills": ["python"],
+            "exclude_skills": [],
+            "match_mode": "any",
+            "min_cgpa": None,
+            "max_backlogs": None,
+            "target_branch": None,
+            "target_role": None,
+            "graduation_year": None,
+            "verified_only": False,
+            "min_internships": None,
+            "drive_query": None,
+        },
+    }
+
+    hist_cursor = MagicMock()
+    hist_cursor.sort.return_value = hist_cursor
+    hist_cursor.limit.return_value = hist_cursor
+    hist_cursor.to_list = AsyncMock(return_value=[prior_turn_doc])
+
+    chat_col = MagicMock(find=MagicMock(return_value=hist_cursor), insert_one=AsyncMock(side_effect=_capture_insert))
+    std_cursor = MagicMock()
+    std_cursor.sort.return_value = std_cursor
+    std_cursor.limit.return_value = std_cursor
+    std_cursor.to_list = AsyncMock(return_value=[
+        {"_id": "s1", "student_id": "std-1", "full_name": "Neha Python", "cgpa": 8.9, "skills": ["Python", "SQL"]},
+        {"_id": "s2", "student_id": "std-2", "full_name": "Dev PythonJava", "cgpa": 9.1, "skills": ["Python", "Java"]},
+    ])
+    students_col = MagicMock(find=MagicMock(return_value=std_cursor))
+
+    with patch("app.services.recruiter_ai_agent.get_scoped_chat_col", return_value=chat_col), \
+         patch("app.services.recruiter_ai_agent.get_scoped_students_col", return_value=students_col), \
+         patch("app.services.recruiter_ai_agent.get_text_embedding_async", None), \
+         patch.object(RecruiterHybridAgent, "call_llm", AsyncMock(return_value=None)):
+        res = await RecruiterHybridAgent.process_recruiter_message(
+            "rec-1",
+            "Only those with CGPA >= 8.5 without Java",
+            "conv_rec-1_recruiter_ai_bot",
+        )
+        assert len(res["candidates"]) == 1
+        assert res["candidates"][0]["full_name"] == "Neha Python"
+        assert saved_docs and "okf_state" in saved_docs[0]
+        persisted = saved_docs[0]["okf_state"]
+        assert "python" in persisted["explicit_skills"]
+        assert "java" in persisted["exclude_skills"]
+        assert persisted["min_cgpa"] == 8.5

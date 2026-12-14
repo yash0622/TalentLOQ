@@ -2,17 +2,21 @@
 Document Text Extractor.
 Extracts readable text from PDF, DOCX, DOC, TXT, and Image (PNG, JPG, JPEG) files.
 Implements two-tier extraction:
-1. High-speed Native PDF text extraction (pdfplumber / fitz / pypdf)
-2. OCR Fallback (Tesseract OCR via PyMuPDF rasterization) for scanned or image-based files.
+1. High-speed Native extraction (`pdfplumber`, `PyMuPDF`/`fitz`, `pypdf`, `python-docx`).
+2. Multi-tier OCR Fallback (`RapidOCR PP-OCRv4 ONNX` primary -> `EasyOCR` secondary ->
+   `Tesseract` tertiary with spatial layout reconstruction) for images and scanned PDFs.
 """
 import asyncio
 import io
+import logging
 import os
 import re
 import shutil
 from pathlib import Path
 from typing import Optional, Tuple, Union, Dict, List, Any
 from fastapi import UploadFile
+
+logger = logging.getLogger("talentloq.extractor")
 
 try:
     import pdfplumber
@@ -29,18 +33,24 @@ try:
 except ImportError:
     pypdf = None
 
+_TESSERACT_CMD: Optional[str] = None
 try:
     import pytesseract
-    # Check standard Tesseract paths on Windows/Linux
+    # Check env override, PATH, and standard Tesseract paths on Windows/Linux/macOS
     tesseract_candidates = [
+        os.getenv("TESSERACT_CMD", "").strip(),
         shutil.which("tesseract"),
         r"C:\Program Files\Tesseract-OCR\tesseract.exe",
         r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
         os.path.expanduser(r"~\AppData\Local\Tesseract-OCR\tesseract.exe"),
+        "/usr/bin/tesseract",
+        "/usr/local/bin/tesseract",
+        "/opt/homebrew/bin/tesseract",
     ]
     for candidate in tesseract_candidates:
         if candidate and os.path.exists(candidate):
             pytesseract.pytesseract.tesseract_cmd = candidate
+            _TESSERACT_CMD = candidate
             break
 except ImportError:
     pytesseract = None
@@ -87,6 +97,11 @@ class TextExtractionResult(tuple):
     Subclasses tuple so `text, error = await extract_document_text(...)`
     maintains 100% backward compatibility while exposing metadata.
     """
+    text: str
+    error: Optional[str]
+    method: str
+    confidence: float
+
     def __new__(cls, text: str, error: Optional[str] = None, method: str = "native", confidence: float = 95.0):
         obj = super(TextExtractionResult, cls).__new__(cls, (text, error))
         obj.text = text
@@ -188,18 +203,19 @@ def _ocr_image_bytes(image_bytes: bytes) -> str:
             if result:
                 # Group text boxes by Y coordinate into structured lines
                 # result item: [ [ [x1,y1], [x2,y2], [x3,y3], [x4,y4] ], text, score ]
-                boxes = []
+                boxes: List[Tuple[float, float, str]] = []
                 for item in result:
-                    poly, text, score = item[0], item[1], item[2]
-                    if text and text.strip():
-                        y_mid = (poly[0][1] + poly[2][1]) / 2.0
-                        x_left = poly[0][0]
-                        boxes.append((y_mid, x_left, text.strip()))
-                
+                    poly: Any = item[0]
+                    text_val = str(item[1] or "").strip()
+                    if text_val:
+                        y_mid = (float(poly[0][1]) + float(poly[2][1])) / 2.0
+                        x_left = float(poly[0][0])
+                        boxes.append((y_mid, x_left, text_val))
+
                 boxes.sort(key=lambda b: (b[0], b[1]))
-                lines = []
-                current_line = []
-                current_y = None
+                lines: List[str] = []
+                current_line: List[Tuple[float, float, str]] = []
+                current_y: Optional[float] = None
                 for b in boxes:
                     if current_y is None or abs(b[0] - current_y) < 18:
                         current_line.append(b)
@@ -235,6 +251,9 @@ def _ocr_image_bytes(image_bytes: bytes) -> str:
 
     # 3. Tertiary: Tesseract OCR with Spatial Bounding-Box Layout Reconstruction
     if pytesseract and Image:
+        if not _TESSERACT_CMD and not shutil.which("tesseract"):
+            logger.warning("Tesseract binary not found on PATH or TESSERACT_CMD; skipping tertiary OCR fallback.")
+            return ""
         try:
             img = Image.open(io.BytesIO(image_bytes))
             if img.mode not in ('L', 'RGB'):
@@ -250,34 +269,34 @@ def _ocr_image_bytes(image_bytes: bytes) -> str:
                 spatial_text = _reconstruct_spatial_layout_from_data(data)
                 if spatial_text and len(spatial_text.strip()) > 20:
                     return spatial_text.strip()
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("Tesseract spatial layout extraction skipped: %s", e)
 
             text = pytesseract.image_to_string(img, lang='eng')
             if text and len(text.strip()) > 20:
                 return text.strip()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Tesseract OCR fallback failed: %s", e)
 
     return ""
 
 
-def _ocr_scanned_pdf(contents: bytes) -> str:
-    """Renders PDF pages to images using PyMuPDF (fitz) and runs fast OCR."""
+def _ocr_scanned_pdf(contents: bytes, max_pages: int = 5) -> str:
+    """Renders scanned PDF pages (up to max_pages) to PNGs via PyMuPDF and runs multi-tier OCR."""
     if not fitz:
         return ""
     try:
-        doc = fitz.open(stream=contents, filetype="pdf")
-        ocr_pages = []
-        # Academic marksheets and resumes have primary content on page 1 (and 2 at most)
-        for page_num in range(min(2, len(doc))):
-            page = doc[page_num]
-            pix = page.get_pixmap(dpi=150)
-            img_bytes = pix.tobytes("png")
-            page_text = _ocr_image_bytes(img_bytes)
-            if page_text.strip():
-                ocr_pages.append(page_text)
-        return "\n".join(ocr_pages)
+        with fitz.open(stream=contents, filetype="pdf") as doc:
+            ocr_pages = []
+            # Process up to max_pages so 3-5 page scanned resumes do not lose trailing sections
+            for page_num in range(min(max_pages, len(doc))):
+                page = doc[page_num]
+                pix = page.get_pixmap(dpi=150)
+                img_bytes = pix.tobytes("png")
+                page_text = _ocr_image_bytes(img_bytes)
+                if page_text.strip():
+                    ocr_pages.append(page_text)
+            return "\n".join(ocr_pages)
     except Exception:
         return ""
 
@@ -344,9 +363,9 @@ async def extract_document_text(
         # 3b. Fallback native: fitz (PyMuPDF)
         if (not native_text or len(native_text.strip()) < 100) and fitz:
             try:
-                doc = fitz.open(stream=contents, filetype="pdf")
-                pages_text = [page.get_text() or "" for page in doc]
-                native_text = "\n".join(pages_text)
+                with fitz.open(stream=contents, filetype="pdf") as doc:
+                    pages_text = [page.get_text() or "" for page in doc]
+                    native_text = "\n".join(pages_text)
             except Exception:
                 pass
 

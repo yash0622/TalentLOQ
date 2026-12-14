@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../models/models.dart';
@@ -196,6 +198,79 @@ class ChatService {
       }
     }
     return SendMessageResult(userMessage: fallbackMsg);
+  }
+
+  /// Streams AI tokens over Server-Sent Events (POST /chat/messages/stream).
+  Stream<String> streamMessage({
+    required String recipientId,
+    required String text,
+    String? conversationId,
+    String? recipientName,
+    void Function(ChatMessage botMessage)? onDone,
+  }) async* {
+    try {
+      final payload = <String, dynamic>{
+        'recipient_id': recipientId,
+        'text': text,
+      };
+      if (conversationId != null) payload['conversation_id'] = conversationId;
+      if (recipientName != null) payload['recipient_name'] = recipientName;
+
+      final response = await _apiClient.dio.post<ResponseBody>(
+        '/chat/messages/stream',
+        data: payload,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: const {'Accept': 'text/event-stream'},
+        ),
+      );
+
+      final stream = response.data?.stream;
+      if (stream == null) {
+        throw Exception('Empty response stream from assistant.');
+      }
+
+      final lines = stream
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+
+      await for (final line in lines) {
+        if (!line.startsWith('data:')) continue;
+        final rawJson = line.substring(5).trim();
+        if (rawJson.isEmpty) continue;
+        final decoded = jsonDecode(rawJson);
+        if (decoded is! Map<String, dynamic>) continue;
+
+        final chunk = decoded['chunk']?.toString();
+        if (chunk != null && chunk.isNotEmpty) {
+          yield chunk;
+        }
+
+        if (decoded['done'] == true) {
+          final botMsg = ChatMessage(
+            id: decoded['id']?.toString() ??
+                'msg-${DateTime.now().millisecondsSinceEpoch}',
+            senderId: decoded['sender_id']?.toString() ?? 'recruiter_ai_bot',
+            senderName: decoded['sender_name']?.toString() ?? 'Talent Scout',
+            text: decoded['text']?.toString() ?? '',
+            time: 'Just now',
+            isMe: false,
+          );
+          final targetConvId =
+              conversationId ?? decoded['conversation_id']?.toString();
+          if (targetConvId != null && botMsg.text.isNotEmpty) {
+            MockData.conversationMessages
+                .putIfAbsent(targetConvId, () => [])
+                .add(botMsg);
+          }
+          onDone?.call(botMsg);
+        }
+      }
+    } on DioException catch (e) {
+      throw Exception(_describeAiChatError(e));
+    }
   }
 
   /// Delete/clear all messages in a conversation

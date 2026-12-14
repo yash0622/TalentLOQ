@@ -221,6 +221,23 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
     return result?.botResponse;
   }
 
+  Stream<String> _streamPromptToAgent(
+    String prompt,
+    void Function(ChatMessage resolved) onResolved,
+  ) {
+    final targetId = _activeSessionId ?? 'recruiter_ai_bot';
+    return _chatService.streamMessage(
+      recipientId: 'recruiter_ai_bot',
+      text: prompt,
+      conversationId: targetId,
+      recipientName: 'TalentLOQ Agent',
+      onDone: (botMsg) {
+        onResolved(botMsg);
+        if (mounted) _loadAiSessions();
+      },
+    );
+  }
+
   Future<void> _showClearChatDialog() async {
     final theme = Theme.of(context);
     final confirmed = await AppRoute.showDialog<bool>(
@@ -338,6 +355,7 @@ class _RecruiterAiScreenState extends State<RecruiterAiScreen> {
                 );
               },
               onSendMessage: _sendPromptToAgent,
+              onStreamMessage: _streamPromptToAgent,
             ),
     );
   }

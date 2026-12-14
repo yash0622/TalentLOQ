@@ -194,6 +194,41 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
                 out.append(i[:120].strip())
         return out
 
+    @staticmethod
+    def _extract_academic_provenance(student_doc: Dict[str, Any]) -> Dict[str, Any]:
+        """Summarizes CGPA, active backlogs, and marksheet verification status for grounded screening."""
+        raw_cgpa = student_doc.get("CGPA") if student_doc.get("CGPA") is not None else student_doc.get("cgpa")
+        try:
+            cgpa_val: Optional[float] = float(raw_cgpa) if raw_cgpa is not None else None
+        except (ValueError, TypeError):
+            cgpa_val = None
+
+        raw_bl = student_doc.get("active_backlogs") if student_doc.get("active_backlogs") is not None else student_doc.get("backlogs", 0)
+        try:
+            backlogs = int(raw_bl or 0)
+        except (ValueError, TypeError):
+            backlogs = 0
+
+        docs = student_doc.get("documents") or {}
+        verified_docs = sorted([
+            k for k, v in docs.items()
+            if isinstance(v, dict) and str(v.get("status", "")).upper() in ("VERIFIED", "APPROVED")
+        ]) if isinstance(docs, dict) else []
+        is_verified = bool(verified_docs) or str(student_doc.get("document_verification_status", "")).lower() in ("verified", "approved")
+
+        cgpa_str = f"{cgpa_val:.2f}" if cgpa_val is not None else "Not recorded"
+        ver_str = f"Verified ({', '.join(verified_docs)})" if verified_docs else ("Verified" if is_verified else "Unverified / self-reported")
+        summary = f"CGPA {cgpa_str}, Active Backlogs: {backlogs}, Academic Docs: {ver_str}"
+        sig = f"c{cgpa_str}|b{backlogs}|v{int(is_verified)}|{','.join(verified_docs)}"
+        return {
+            "cgpa": cgpa_val,
+            "backlogs": backlogs,
+            "verified_docs": verified_docs,
+            "is_verified": is_verified,
+            "summary": summary,
+            "sig": sig,
+        }
+
     @classmethod
     def _compute_cache_key(
         cls,
@@ -203,10 +238,11 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
         req_skills: List[Any],
         current_round: int = 1,
         round_notes_hash: str = "",
+        provenance_sig: str = "",
     ) -> str:
         s_part = ",".join(sorted([str(s).strip().lower() for s in (student_skills or []) if s and str(s).strip()]))
         d_part = ",".join(sorted([str(s).strip().lower() for s in (req_skills or []) if s and str(s).strip()]))
-        hash_val = hashlib.md5(f"{s_part}|{d_part}|r{current_round}|{round_notes_hash}".encode()).hexdigest()[:12]
+        hash_val = hashlib.md5(f"{s_part}|{d_part}|r{current_round}|{round_notes_hash}|{provenance_sig}".encode()).hexdigest()[:12]
         return f"{student_id}_{drive_id}_r{current_round}_{hash_val}"
 
     @classmethod
@@ -228,11 +264,12 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
         student_id = str(student_doc.get("student_id") or student_doc.get("user_id") or "unknown_student")
         drive_id = str(drive_doc.get("drive_id") or drive_doc.get("listing_id") or "unknown_drive")
 
-        # Normalize student data
+        # Normalize student data & academic provenance
         student_skills = student_doc.get("skills") or []
         deployment_skills = student_doc.get("deployment_skills") or []
         internships = student_doc.get("internships") or []
         projects = student_doc.get("projects") or []
+        provenance = cls._extract_academic_provenance(student_doc)
 
         # Normalize drive data
         req_skills = drive_doc.get("required_skills") or drive_doc.get("extracted_required_skills") or []
@@ -258,7 +295,9 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
         round_notes_hash = hashlib.md5(prev_notes_summary.encode()).hexdigest()[:8] if prev_notes_summary else ""
 
         # 1. Check MongoDB Cache (Shared intelligence: works for both student and recruiter)
-        cache_key = cls._compute_cache_key(student_id, drive_id, student_skills, req_skills, current_round, round_notes_hash)
+        cache_key = cls._compute_cache_key(
+            student_id, drive_id, student_skills, req_skills, current_round, round_notes_hash, provenance["sig"]
+        )
         cache_col = get_ai_match_cache_collection()
         if not bypass_cache:
             if cache_col is not None:
@@ -289,6 +328,7 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
                 round_history=round_history,
                 role_archetype=role_archetype,
                 weights=weights,
+                academic_provenance=provenance,
             )
             local_res.source = "local_algorithmic_match"
             if cache_col is not None:
@@ -314,6 +354,7 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
                 round_history=round_history,
                 role_archetype=role_archetype,
                 weights=weights,
+                academic_provenance=provenance,
             )
             tier1_res.source = "tier1_heuristic_filter"
             await cls._save_to_cache(cache_key, student_id, drive_id, tier1_res.model_dump())
@@ -326,6 +367,7 @@ Limit predicted_interview_questions to max 2. Limit critical_skill_gaps to max 3
 
         user_prompt = f"""Candidate:
 - Current Campus Round: Round {current_round}
+- Academic & Verification: {provenance['summary']}
 {f"- Previous Round Interviewer Feedback: {prev_notes_summary}" if prev_notes_summary else ""}
 - Skills: {student_skills[:15]}
 - Cloud/DevOps: {deployment_skills[:8]}
@@ -419,6 +461,7 @@ Placement Role:
             round_history=round_history,
             role_archetype=role_archetype,
             weights=weights,
+            academic_provenance=provenance,
         )
 
         cache_col = get_ai_match_cache_collection()
@@ -477,6 +520,7 @@ Placement Role:
         round_history: Optional[List[Dict[str, Any]]] = None,
         role_archetype: Optional[str] = None,
         weights: Optional[Dict[str, int]] = None,
+        academic_provenance: Optional[Dict[str, Any]] = None,
     ) -> SmartAIMatchResponse:
         """
         Calibrated mathematical fallback when Groq is unreachable.
@@ -616,12 +660,23 @@ Placement Role:
         )
 
         # Recruiter Cheat Sheet
+        blindspots: List[str] = list(missing[:2]) if missing else []
+        if academic_provenance:
+            if academic_provenance.get("backlogs", 0) > 0:
+                blindspots.append(
+                    f"Has {academic_provenance['backlogs']} active backlog(s) — verify eligibility rules."
+                )
+            elif not academic_provenance.get("is_verified"):
+                blindspots.append("Academic records are unverified / self-reported.")
+        if not blindspots:
+            blindspots = ["Verify architectural depth during technical deep-dive."]
+
         cheat_sheet = RecruiterScreeningCheatSheet(
             key_strengths=[
                 f"Possesses {len(matched)} matching core skills including {', '.join(matched[:3]) if matched else 'foundational skills'}.",
                 f"Has {len(deployment_skills)} cloud/deployment tools and {len(internships)} internship experiences." if deployment_skills or internships else "Demonstrates practical project implementations.",
             ],
-            blindspots=missing[:2] if missing else ["Verify architectural depth during technical deep-dive."],
+            blindspots=blindspots[:3],
             suggested_interview_icebreaker=f"Ask candidate to walk through their most challenging project and how they handled unexpected edge cases.",
             hiring_recommendation=f"{fit_level} for {drive_title} at {company_name}. Recommended for {round_focus}.",
             round_focus=round_focus,

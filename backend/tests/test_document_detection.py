@@ -330,3 +330,44 @@ async def test_upload_resume_api_integration_non_resume_fails():
     detail = data["detail"]
     assert "document_classification" in detail
     assert detail["document_classification"]["is_resume"] is False
+
+
+def test_ocr_scanned_pdf_processes_multi_page_resumes(monkeypatch):
+    """Verify _ocr_scanned_pdf reads beyond page 2 (up to max_pages=5) so 3+ page resumes aren't truncated."""
+    import fitz
+    import app.document_detection.extractor as ext_mod
+
+    doc = fitz.open()
+    for _ in range(4):
+        doc.new_page()
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    counter = {"idx": 0}
+
+    def _fake_ocr(_img_bytes):
+        counter["idx"] += 1
+        return f"Extracted Page {counter['idx']}"
+
+    monkeypatch.setattr(ext_mod, "_ocr_image_bytes", _fake_ocr)
+    result = ext_mod._ocr_scanned_pdf(pdf_bytes)
+
+    assert "Extracted Page 1" in result
+    assert "Extracted Page 3" in result
+    assert "Extracted Page 4" in result
+
+
+def test_ocr_missing_tesseract_binary_logs_warning(monkeypatch, caplog):
+    """Verify missing Tesseract binary logs a warning instead of failing silently."""
+    import app.document_detection.extractor as ext_mod
+
+    monkeypatch.setattr(ext_mod, "get_rapid_ocr", lambda: None)
+    monkeypatch.setattr(ext_mod, "get_easy_ocr", lambda: None)
+    monkeypatch.setattr(ext_mod, "_TESSERACT_CMD", None)
+    monkeypatch.setattr(ext_mod.shutil, "which", lambda _cmd: None)
+
+    with caplog.at_level("WARNING", logger="talentloq.extractor"):
+        out = ext_mod._ocr_image_bytes(b"fake-bytes")
+
+    assert out == ""
+    assert any("Tesseract binary not found" in rec.message for rec in caplog.records)

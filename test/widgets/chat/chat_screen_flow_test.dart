@@ -215,5 +215,62 @@ void main() {
       expect(find.text('Active: Chunk 3'), findsOneWidget);
       expect(earlierBuilds, 1);
     });
+
+    testWidgets('live SSE stream callback streams chunks and commits resolved message', (tester) async {
+      final messages = <ChatMessage>[];
+      final streamController = StreamController<String>();
+      void Function(ChatMessage resolved)? onResolvedCb;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            return MaterialApp(
+              theme: ThemeData(extensions: const [ChatTheme.light]),
+              home: Scaffold(
+                resizeToAvoidBottomInset: false,
+                body: ChatScreen(
+                  messages: messages,
+                  suggestions: const ['Find Python developers'],
+                  onUserMessageAdded: (m) => setState(() => messages.add(m)),
+                  onAssistantMessageCommitted: (m) => setState(() => messages.add(m)),
+                  onSendMessage: (_) async => null,
+                  onStreamMessage: (_, onResolved) {
+                    onResolvedCb = onResolved;
+                    return streamController.stream;
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.tap(find.text('Find Python developers'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(ThinkingIndicator), findsOneWidget);
+
+      streamController.add('Found ');
+      streamController.add('1 candidate.');
+      await tester.pump(const Duration(milliseconds: 80));
+
+      expect(find.byType(ThinkingIndicator), findsNothing);
+      expect(find.textContaining('Found 1 candidate.'), findsOneWidget);
+
+      onResolvedCb?.call(
+        ChatMessage(
+          id: 'msg-sse-1',
+          senderId: 'recruiter_ai_bot',
+          senderName: 'Talent Scout',
+          text: 'Found 1 candidate.',
+          time: 'Just now',
+          isMe: false,
+        ),
+      );
+      await streamController.close();
+      await tester.pumpAndSettle();
+
+      expect(messages.any((m) => m.id == 'msg-sse-1' && !m.isMe), isTrue);
+    });
   });
 }
